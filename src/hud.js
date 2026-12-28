@@ -1,0 +1,1254 @@
+// Minimalist Cockpit HUD, SVG Tachometer, Mini-Map, Interactive Full-Screen "Where to Go" Map & GPS Banner
+import { VEHICLES, WORLD_CONFIG, MAP_DESTINATIONS, STUNT_RAMPS } from './config.js';
+import { SMOOTH_DIRT_MAIN, SMOOTH_DIRT_SPUR, SMOOTH_GHAT_ROAD, SMOOTH_RIVER, SMOOTH_GAM_ROAD, SMOOTH_BEACH_CONN, SMOOTH_BEACH_BLVD } from './terrain.js';
+import { MISSIONS, formatINR } from './missions.js';
+import { computeGpsRoute, getGpsSteerTarget, getRouteDistance, formatGpsDistance } from './gps.js';
+
+export class HudManager {
+  constructor(callbacks) {
+    this.callbacks = callbacks;
+    this.speedEl = document.getElementById('hud-speed');
+    this.gearEl = document.getElementById('hud-gear');
+    this.rpmArc = document.getElementById('hud-rpm-arc');
+    this.surfaceEl = document.getElementById('hud-surface');
+    this.headingEl = document.getElementById('hud-heading');
+    this.carLabelEl = document.getElementById('hud-car-name');
+    this.camLabelEl = document.getElementById('btn-cam-label');
+    this.dayLabelEl = document.getElementById('btn-day-label');
+    this.lightsBtn = document.getElementById('btn-lights');
+    this.lightsLabelEl = document.getElementById('btn-lights-label');
+    this.weatherBtn = document.getElementById('btn-weather');
+    this.weatherLabelEl = document.getElementById('btn-weather-label');
+    this.qualLabelEl = document.getElementById('btn-qual-label');
+    this.exitLabelEl = document.getElementById('btn-exit-label');
+    this.enterPromptEl = document.getElementById('enter-prompt');
+    this.enterCarNameEl = document.getElementById('enter-car-name');
+    this.repairPromptEl = document.getElementById('repair-prompt');
+    this.homePromptEl = document.getElementById('home-prompt');
+    this.restOverlayEl = document.getElementById('rest-fade-overlay');
+    this.restTitleEl = document.getElementById('rest-fade-title');
+    this.restSubEl = document.getElementById('rest-fade-sub');
+    this.deepWaterWarnEl = document.getElementById('deep-water-warn');
+    this.oxygenHudEl = document.getElementById('oxygen-hud');
+    this.oxygenFillEl = document.getElementById('oxygen-fill');
+    this.oxygenPctEl = document.getElementById('oxygen-pct');
+    this.healthFillEl = document.getElementById('hud-health-fill');
+    this.nosFillEl = document.getElementById('hud-nos-fill');
+    this.nosBarEl = this.nosFillEl?.parentElement || null;
+    this.stuntPopupEl = document.getElementById('stunt-popup');
+    this.stuntTitleEl = document.getElementById('stunt-title');
+    this.stuntSubEl = document.getElementById('stunt-sub');
+    this.wantedHudEl = document.getElementById('wanted-hud');
+    this.wantedStarEls = Array.from(document.querySelectorAll('.wanted-star'));
+    this.wantedStatusEl = document.getElementById('wanted-status');
+    this.bustedOverlayEl = document.getElementById('busted-overlay');
+    this.minimapWrapEl = document.getElementById('minimap-open');
+    this.cashWalletEl = document.getElementById('cash-wallet');
+    this.cashAmountEl = document.getElementById('cash-amount');
+    this.cashDeltaEl = document.getElementById('cash-delta');
+    this.cashDeltaTimer = null;
+    this.missionBarEl = document.getElementById('mission-bar');
+    this.missionDotEl = document.getElementById('mission-dot');
+    this.missionTextEl = document.getElementById('mission-text');
+    this.missionDistEl = document.getElementById('mission-dist');
+    this.missionTimerEl = document.getElementById('mission-timer');
+    this.missionSafetyEl = document.getElementById('mission-safety');
+    this.stuntTimer = null;
+    this.gasBtnEl = document.getElementById('btn-gas');
+    this.brakeBtnEl = document.getElementById('btn-brake');
+    this.driftBtnEl = document.getElementById('btn-handbrake');
+    this.touchExitBtnEl = document.getElementById('btn-touch-exit');
+    this.nosBtnEl = document.getElementById('btn-nos');
+    this.soundBtn = document.getElementById('btn-sound');
+    this.soundOnIcon = document.getElementById('icon-sound-on');
+    this.soundOffIcon = document.getElementById('icon-sound-off');
+    this.menuToggleBtn = document.getElementById('btn-menu-toggle');
+    this.menuDrawer = document.getElementById('hud-menu-drawer');
+
+    // Modals & GPS Banner
+    this.modal = document.getElementById('car-modal');
+    this.carList = document.getElementById('car-list');
+    this.mapModal = document.getElementById('map-modal');
+    this.destListEl = document.getElementById('map-dest-list');
+    this.gpsBanner = document.getElementById('gps-banner');
+    this.gpsArrow = document.getElementById('gps-arrow');
+    this.gpsName = document.getElementById('gps-name');
+    this.gpsDist = document.getElementById('gps-dist');
+    this.activeWaypoint = null;
+
+    this.mapCanvas = document.getElementById('minimap-canvas');
+    this.mapCtx = this.mapCanvas ? this.mapCanvas.getContext('2d') : null;
+    this.fullMapCanvas = document.getElementById('fullmap-canvas');
+    this.fullMapCtx = this.fullMapCanvas ? this.fullMapCanvas.getContext('2d') : null;
+    this.arcLength = 220;
+
+    this.buildCarSpawnerCards();
+    this.buildDestinationList();
+    this.bindButtons();
+    // High-res label-free offscreen base for the zoomed GTA-style GPS radar (drawn in 1 GPU call/frame)
+    this.radarBaseSize = 512;
+    this.staticRadar = this.renderStaticMapBase(this.radarBaseSize, false, true);
+    this.staticFull = this.renderStaticMapBase(440, true, false);
+  }
+
+  getMapConverter(sz) {
+    return (wx, wz) => ({
+      mx: sz * 0.5 + (wx / 390) * (sz * 0.44),
+      my: sz * 0.5 + (wz / 390) * (sz * 0.44),
+    });
+  }
+
+  renderStaticMapBase(sz, showLabels, radarOnly = false) {
+    const c = document.createElement('canvas');
+    c.width = sz;
+    c.height = sz;
+    const ctx = c.getContext('2d');
+    const toMap = this.getMapConverter(sz);
+    const scale = sz / 140;
+
+    // Dark warm topographic backdrop
+    ctx.fillStyle = showLabels ? '#131e24' : 'rgba(14, 18, 24, 0.78)';
+    ctx.fillRect(0, 0, sz, sz);
+
+    // Subtle lush valley tint
+    ctx.fillStyle = showLabels ? 'rgba(62, 102, 56, 0.24)' : 'rgba(62, 102, 56, 0.14)';
+    ctx.beginPath();
+    ctx.arc(sz * 0.5, sz * 0.5, sz * 0.42, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Expanded Talav (Banyan Lake)
+    const pond = toMap(WORLD_CONFIG.landmarks.banyanPond.x, WORLD_CONFIG.landmarks.banyanPond.z);
+    ctx.fillStyle = 'rgba(20, 148, 178, 0.85)';
+    ctx.beginPath();
+    ctx.arc(pond.mx, pond.my, 8.2 * scale, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Flowing Winding River (Nadi) in sky blue!
+    ctx.strokeStyle = 'rgba(29, 145, 200, 0.9)';
+    ctx.lineWidth = 5.4 * scale;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    SMOOTH_RIVER.forEach((p, i) => {
+      const m = toMap(p.x, p.z);
+      if (i === 0) ctx.moveTo(m.mx, m.my);
+      else ctx.lineTo(m.mx, m.my);
+    });
+    ctx.stroke();
+
+    // Arabian Sea / Ocean & Golden Sandy Beach along North Coast!
+    const seaNW = toMap(-175, -420);
+    const seaSE = toMap(175, -314);
+    ctx.fillStyle = 'rgba(14, 165, 198, 0.9)';
+    ctx.fillRect(seaNW.mx, seaNW.my, seaSE.mx - seaNW.mx, seaSE.my - seaNW.my);
+    const sandNW = toMap(-155, -318);
+    const sandSE = toMap(155, -279);
+    ctx.fillStyle = 'rgba(224, 192, 128, 0.88)';
+    ctx.fillRect(sandNW.mx, sandNW.my, sandSE.mx - sandNW.mx, sandSE.my - sandNW.my);
+
+    // Coastal Highway Connector & Palm-Lined Boulevard
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.92)';
+    ctx.lineWidth = 2.8 * scale;
+    [SMOOTH_BEACH_CONN, SMOOTH_BEACH_BLVD].forEach((road) => {
+      ctx.beginPath();
+      road.forEach((p, i) => {
+        const m = toMap(p.x, p.z);
+        if (i === 0) ctx.moveTo(m.mx, m.my);
+        else ctx.lineTo(m.mx, m.my);
+      });
+      ctx.stroke();
+    });
+
+    // Western Ghats hill climb road
+    ctx.strokeStyle = 'rgba(176, 196, 222, 0.8)';
+    ctx.lineWidth = 3.0 * scale;
+    ctx.beginPath();
+    SMOOTH_GHAT_ROAD.forEach((p, i) => {
+      const m = toMap(p.x, p.z);
+      if (i === 0) ctx.moveTo(m.mx, m.my);
+      else ctx.lineTo(m.mx, m.my);
+    });
+    ctx.stroke();
+
+    // Red-Soil Dirt Trails + peaceful Gam countryside lane
+    ctx.strokeStyle = 'rgba(205, 118, 66, 0.88)';
+    ctx.lineWidth = 2.4 * scale;
+    [SMOOTH_DIRT_MAIN, SMOOTH_DIRT_SPUR, SMOOTH_GAM_ROAD].forEach((trail) => {
+      ctx.beginPath();
+      trail.forEach((p, i) => {
+        const m = toMap(p.x, p.z);
+        if (i === 0) ctx.moveTo(m.mx, m.my);
+        else ctx.lineTo(m.mx, m.my);
+      });
+      ctx.stroke();
+    });
+
+    // Town Zone footprints (Village, Market, City, peaceful Gam)
+    const drawPad = (lx, lz, w, h, col) => {
+      const m = toMap(lx, lz);
+      ctx.fillStyle = col;
+      ctx.fillRect(m.mx - (w * scale) / 2, m.my - (h * scale) / 2, w * scale, h * scale);
+    };
+    drawPad(WORLD_CONFIG.landmarks.village.x, WORLD_CONFIG.landmarks.village.z, 18, 16, 'rgba(34, 197, 94, 0.42)');
+    if (WORLD_CONFIG.landmarks.gam) {
+      drawPad(WORLD_CONFIG.landmarks.gam.x, WORLD_CONFIG.landmarks.gam.z, 24, 24, 'rgba(34, 197, 94, 0.46)');
+    }
+    drawPad(WORLD_CONFIG.landmarks.market.x, WORLD_CONFIG.landmarks.market.z, 16, 14, 'rgba(249, 115, 22, 0.45)');
+    drawPad(WORLD_CONFIG.landmarks.city.x, WORLD_CONFIG.landmarks.city.z, 22, 16, 'rgba(168, 85, 247, 0.48)');
+    drawPad(WORLD_CONFIG.landmarks.busStand.x, WORLD_CONFIG.landmarks.busStand.z, 10, 10, 'rgba(239, 68, 68, 0.42)');
+    drawPad(WORLD_CONFIG.landmarks.vyaraFort.x, WORLD_CONFIG.landmarks.vyaraFort.z, 12, 10, 'rgba(217, 119, 6, 0.46)');
+
+    // Western Railway dashed track line passing Vyara Railway Station!
+    const stTop = toMap(111, -32);
+    const stBot = toMap(111, 86);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
+    ctx.lineWidth = 2.0 * scale;
+    ctx.setLineDash([4 * scale, 3 * scale]);
+    ctx.beginPath();
+    ctx.moveTo(stTop.mx, stTop.my);
+    ctx.lineTo(stBot.mx, stBot.my);
+    ctx.stroke();
+    ctx.restore();
+
+    // Tadkuva Statue Circle roundabout ring
+    const scPt = toMap(WORLD_CONFIG.landmarks.statueCircle.x, WORLD_CONFIG.landmarks.statueCircle.z);
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.9)';
+    ctx.lineWidth = 2.2 * scale;
+    ctx.beginPath();
+    ctx.arc(scPt.mx, scPt.my, 5.2 * scale, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // NH-48 Highway Loop (bold crisp road ribbon)
+    const { hx, hz, radius } = WORLD_CONFIG.highway;
+    const hwPts = [];
+    for (let i = 0; i <= 10; i++) hwPts.push({ x: hx + radius, z: hz - (2 * hz) * (i / 10) });
+    for (let i = 1; i <= 10; i++) {
+      const a = -Math.PI / 2 * (i / 10);
+      hwPts.push({ x: hx + Math.cos(a) * radius, z: -hz + Math.sin(a) * radius });
+    }
+    for (let i = 1; i <= 10; i++) hwPts.push({ x: hx - (2 * hx) * (i / 10), z: -hz - radius });
+    for (let i = 1; i <= 10; i++) {
+      const a = -Math.PI / 2 - Math.PI / 2 * (i / 10);
+      hwPts.push({ x: -hx + Math.cos(a) * radius, z: -hz + Math.sin(a) * radius });
+    }
+    for (let i = 1; i <= 10; i++) hwPts.push({ x: -hx - radius, z: -hz + (2 * hz) * (i / 10) });
+    for (let i = 1; i <= 10; i++) {
+      const a = Math.PI - Math.PI / 2 * (i / 10);
+      hwPts.push({ x: -hx + Math.cos(a) * radius, z: hz + Math.sin(a) * radius });
+    }
+    for (let i = 1; i <= 10; i++) hwPts.push({ x: -hx + (2 * hx) * (i / 10), z: hz + radius });
+    for (let i = 1; i <= 10; i++) {
+      const a = Math.PI / 2 - Math.PI / 2 * (i / 10);
+      hwPts.push({ x: hx + Math.cos(a) * radius, z: hz + Math.sin(a) * radius });
+    }
+
+    ctx.strokeStyle = 'rgba(240, 236, 226, 0.92)';
+    ctx.lineWidth = 4.4 * scale;
+    ctx.beginPath();
+    hwPts.forEach((p, i) => {
+      const m = toMap(p.x, p.z);
+      if (i === 0) ctx.moveTo(m.mx, m.my);
+      else ctx.lineTo(m.mx, m.my);
+    });
+    ctx.closePath();
+    ctx.stroke();
+
+    // Landmark pins & crisp text labels on Full Map! (Radar draws upright live landmark icons!)
+    if (!radarOnly) {
+      MAP_DESTINATIONS.forEach((d) => {
+        const m = toMap(d.x, d.z);
+        ctx.fillStyle = d.color;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = showLabels ? 2 : 0.8;
+        ctx.beginPath();
+        ctx.arc(m.mx, m.my, showLabels ? 6.5 : 2.6, 0, Math.PI * 2);
+        ctx.fill();
+        if (showLabels) ctx.stroke();
+
+        if (showLabels) {
+          ctx.font = 'bold 11px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#0f172a';
+          ctx.fillText(d.tag, m.mx + 1, m.my - 10);
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillText(d.tag, m.mx, m.my - 11);
+        }
+      });
+    }
+
+    if (showLabels) {
+      ctx.font = 'bold 12px system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.textAlign = 'center';
+      ctx.fillText('N', sz * 0.5, 18);
+      ctx.fillText('S', sz * 0.5, sz - 10);
+      ctx.fillText('W', 14, sz * 0.5 + 4);
+      ctx.fillText('E', sz - 14, sz * 0.5 + 4);
+    }
+
+    return c;
+  }
+
+  buildDestinationList() {
+    if (!this.destListEl) return;
+    this.destListEl.innerHTML = '';
+
+    // Highlighted Playable Missions section at top of Map list
+    const mTitle = document.createElement('div');
+    mTitle.className = 'dest-section-title';
+    mTitle.textContent = '★ Playable Missions (Earn ₹)';
+    this.destListEl.appendChild(mTitle);
+
+    MISSIONS.forEach((m) => {
+      const row = document.createElement('div');
+      row.className = 'dest-item is-mission';
+      row.dataset.missionId = m.id;
+      row.innerHTML = `
+        <div class="dest-info">
+          <div class="dest-name">
+            <span class="dest-dot" style="background:${m.colorCss}"></span>
+            <span>${m.name}</span>
+          </div>
+          <div class="dest-meta">${m.vehicleLabel} • <span class="dest-reward">${formatINR(m.reward)}${m.timeBonusPerSec ? '+' : ''}</span> • <span class="mission-list-dist">—</span></div>
+        </div>
+        <button class="dest-go" type="button">Start</button>
+      `;
+      row.querySelector('.dest-info').addEventListener('click', () => {
+        this.callbacks.onSetWaypoint({ id: `m_${m.id}`, name: m.name, x: m.start.x, z: m.start.z, color: m.colorCss });
+        this.closeMapModal();
+      });
+      row.querySelector('.dest-go').addEventListener('click', () => {
+        this.callbacks.onStartMission?.(m.id);
+        this.closeMapModal();
+      });
+      this.destListEl.appendChild(row);
+    });
+
+    const lTitle = document.createElement('div');
+    lTitle.className = 'dest-section-title';
+    lTitle.textContent = 'Vyara Landmarks';
+    this.destListEl.appendChild(lTitle);
+
+    MAP_DESTINATIONS.forEach((d) => {
+      const row = document.createElement('div');
+      row.className = 'dest-item';
+      row.dataset.destId = d.id;
+      row.innerHTML = `
+        <div class="dest-info">
+          <div class="dest-name">
+            <span class="dest-dot" style="background:${d.color}"></span>
+            <span>${d.name}</span>
+          </div>
+          <div class="dest-meta">${d.tag} • <span class="dest-dist">—</span></div>
+        </div>
+        <button class="dest-go" type="button">Go Now</button>
+      `;
+      row.querySelector('.dest-info').addEventListener('click', () => {
+        this.callbacks.onSetWaypoint(d);
+        this.closeMapModal();
+      });
+      row.querySelector('.dest-go').addEventListener('click', () => {
+        this.callbacks.onTeleport(d);
+        this.closeMapModal();
+      });
+      this.destListEl.appendChild(row);
+    });
+  }
+
+  buildCarSpawnerCards() {
+    if (!this.carList) return;
+    this.carList.innerHTML = '';
+    VEHICLES.forEach((v, idx) => {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'car-card';
+      card.dataset.vehicleId = v.id;
+      const swatch = '#' + v.color.toString(16).padStart(6, '0');
+      card.innerHTML = `
+        <div class="car-card-head">
+          <span class="car-swatch" style="background:${swatch}"></span>
+          <div class="car-card-titles">
+            <div class="car-card-name">${v.name}</div>
+            <div class="car-card-sub">${v.subtitle}</div>
+          </div>
+          <span class="car-badge">${v.badge}</span>
+        </div>
+        <div class="car-stats">
+          <div class="stat-row"><span>Speed</span><div class="stat-bar"><i style="width:${v.stats.speed}%"></i></div></div>
+          <div class="stat-row"><span>Clearance</span><div class="stat-bar"><i style="width:${v.stats.clearance}%"></i></div></div>
+          <div class="stat-row"><span>Torque</span><div class="stat-bar"><i style="width:${v.stats.torque}%"></i></div></div>
+          <div class="stat-row"><span>Handling</span><div class="stat-bar"><i style="width:${v.stats.handling}%"></i></div></div>
+        </div>
+        <div class="car-card-foot">Press <kbd>${idx + 1}</kbd> or tap to spawn here</div>
+      `;
+      card.addEventListener('click', () => {
+        this.callbacks.onSelectVehicle(v.id);
+        this.closeCarModal();
+      });
+      this.carList.appendChild(card);
+    });
+  }
+
+  bindButtons() {
+    document.getElementById('btn-map')?.addEventListener('click', () => this.toggleMapModal());
+    document.getElementById('minimap-open')?.addEventListener('click', () => this.toggleMapModal());
+    document.getElementById('btn-close-map')?.addEventListener('click', () => this.closeMapModal());
+    document.getElementById('gps-clear')?.addEventListener('click', () => this.callbacks.onSetWaypoint(null));
+    document.getElementById('btn-cancel-mission')?.addEventListener('click', () => this.callbacks.onCancelMission?.());
+    this.mapModal?.addEventListener('click', (e) => {
+      if (e.target === this.mapModal) this.closeMapModal();
+    });
+
+    // Tap any landmark OR anywhere on the Full Map canvas to drop a custom GPS waypoint pin!
+    this.fullMapCanvas?.addEventListener('click', (e) => {
+      const rect = this.fullMapCanvas.getBoundingClientRect();
+      const cx = ((e.clientX - rect.left) / rect.width) * 440;
+      const cy = ((e.clientY - rect.top) / rect.height) * 440;
+      const toMap = this.getMapConverter(440);
+      let best = null;
+      let bestD = 22;
+      MAP_DESTINATIONS.forEach((d) => {
+        const m = toMap(d.x, d.z);
+        const dist = Math.hypot(cx - m.mx, cy - m.my);
+        if (dist < bestD) {
+          bestD = dist;
+          best = d;
+        }
+      });
+      if (best) {
+        this.callbacks.onSetWaypoint(best);
+      } else {
+        // Inverse map projection -> world (wx, wz)
+        const wx = ((cx - 220) / (440 * 0.44)) * 390;
+        const wz = ((cy - 220) / (440 * 0.44)) * 390;
+        const maxB = WORLD_CONFIG.halfSize - 55;
+        const cxW = Math.max(-maxB, Math.min(maxB, wx));
+        const czW = Math.max(-maxB, Math.min(maxB, wz));
+        this.callbacks.onSetWaypoint({
+          id: 'custom_pin',
+          name: 'Custom Pin',
+          x: cxW,
+          z: czW,
+          color: '#22d3ee',
+          isCustom: true,
+        });
+      }
+      this.closeMapModal();
+    });
+
+    document.getElementById('btn-exit-car')?.addEventListener('click', () => this.callbacks.onToggleExitCar());
+    this.touchExitBtnEl?.addEventListener('click', () => this.callbacks.onToggleExitCar());
+    this.enterPromptEl?.addEventListener('click', () => this.callbacks.onToggleExitCar());
+    this.repairPromptEl?.addEventListener('click', () => this.callbacks.onRepair && this.callbacks.onRepair());
+    this.homePromptEl?.addEventListener('click', () => this.callbacks.onRestAtHome?.());
+    document.getElementById('btn-switch-car')?.addEventListener('click', () => this.toggleCarModal());
+    document.getElementById('btn-close-modal')?.addEventListener('click', () => this.closeCarModal());
+    this.modal?.addEventListener('click', (e) => {
+      if (e.target === this.modal) this.closeCarModal();
+    });
+    document.getElementById('btn-cam')?.addEventListener('click', () => this.callbacks.onCycleCamera());
+    document.getElementById('btn-day')?.addEventListener('click', () => this.callbacks.onToggleDayNight());
+    this.lightsBtn?.addEventListener('click', () => this.callbacks.onToggleHeadlights?.());
+    this.weatherBtn?.addEventListener('click', () => this.callbacks.onToggleWeather?.());
+    document.getElementById('btn-qual')?.addEventListener('click', () => this.callbacks.onToggleQuality());
+    this.soundBtn?.addEventListener('click', () => this.callbacks.onToggleMute());
+    document.getElementById('btn-police-toggle')?.addEventListener('click', () => this.callbacks.onTogglePolice?.());
+    document.getElementById('btn-clear-wanted')?.addEventListener('click', () => this.callbacks.onClearWanted?.());
+    document.getElementById('btn-reset')?.addEventListener('click', () => this.callbacks.onResetCar());
+
+    // Mobile-friendly Fullscreen toggle (hides browser bar & requests landscape lock on Android/Chrome)
+    const fsBtn = document.getElementById('btn-fullscreen');
+    const fsEnterIcon = document.getElementById('icon-fs-enter');
+    const fsExitIcon = document.getElementById('icon-fs-exit');
+    const fsLabel = document.getElementById('btn-fs-label');
+    const syncFsState = () => {
+      const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+      if (fsEnterIcon) fsEnterIcon.style.display = isFs ? 'none' : '';
+      if (fsExitIcon) fsExitIcon.style.display = isFs ? '' : 'none';
+      if (fsLabel) fsLabel.textContent = isFs ? 'Exit' : 'Full';
+      fsBtn?.classList.toggle('is-active', isFs);
+      fsBtn?.setAttribute('aria-pressed', String(isFs));
+    };
+    fsBtn?.addEventListener('click', async () => {
+      const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+      try {
+        if (!isFs) {
+          const el = document.documentElement;
+          if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+          else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+          screen.orientation?.lock?.('landscape').catch(() => {});
+        } else {
+          if (document.exitFullscreen) await document.exitFullscreen();
+          else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+          screen.orientation?.unlock?.();
+        }
+      } catch {
+        // Ignore browser rejections (e.g. embedded preview or unsupported iOS fullscreen API)
+      }
+      syncFsState();
+    });
+    document.addEventListener('fullscreenchange', syncFsState);
+    document.addEventListener('webkitfullscreenchange', syncFsState);
+    syncFsState();
+
+    this.menuToggleBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.toggleMenuDrawer();
+    });
+    document.addEventListener('click', (e) => {
+      if (!this.menuDrawer?.classList.contains('is-open')) return;
+      if (!e.target?.closest?.('.hud-menu-wrap')) this.closeMenuDrawer();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') this.closeMenuDrawer();
+    });
+  }
+
+  toggleMenuDrawer() {
+    if (!this.menuDrawer) return;
+    const isOpen = this.menuDrawer.classList.toggle('is-open');
+    this.menuToggleBtn?.classList.toggle('is-open', isOpen);
+    this.menuToggleBtn?.setAttribute('aria-expanded', String(isOpen));
+    this.menuDrawer.setAttribute('aria-hidden', String(!isOpen));
+  }
+
+  closeMenuDrawer() {
+    this.menuDrawer?.classList.remove('is-open');
+    this.menuToggleBtn?.classList.remove('is-open');
+    this.menuToggleBtn?.setAttribute('aria-expanded', 'false');
+    this.menuDrawer?.setAttribute('aria-hidden', 'true');
+  }
+
+  toggleMapModal() {
+    this.closeMenuDrawer();
+    this.modal?.classList.remove('is-open');
+    this.mapModal?.classList.toggle('is-open');
+  }
+
+  closeMapModal() {
+    this.mapModal?.classList.remove('is-open');
+  }
+
+  toggleCarModal() {
+    this.closeMenuDrawer();
+    this.mapModal?.classList.remove('is-open');
+    this.modal?.classList.toggle('is-open');
+  }
+
+  closeCarModal() {
+    this.modal?.classList.remove('is-open');
+  }
+
+  setWaypoint(dest) {
+    this.activeWaypoint = dest;
+    this.activeRoute = null;
+    this.gpsBanner?.classList.toggle('is-visible', !!dest);
+    if (dest && this.gpsName) this.gpsName.textContent = `📍 ${dest.name}`;
+    this.destListEl?.querySelectorAll('.dest-item').forEach((el) => {
+      el.classList.toggle('is-active', !!dest && el.dataset.destId === dest.id);
+    });
+  }
+
+  setActiveVehicle(spec) {
+    if (this.carLabelEl) this.carLabelEl.textContent = spec.name;
+    if (this.enterCarNameEl) this.enterCarNameEl.textContent = spec.name;
+    this.carList?.querySelectorAll('.car-card').forEach((el) => {
+      el.classList.toggle('is-selected', el.dataset.vehicleId === spec.id);
+    });
+  }
+
+  setOnFootMode(onFoot) {
+    if (this.exitLabelEl) this.exitLabelEl.textContent = onFoot ? 'Enter Car' : 'Exit Car';
+    if (this.touchExitBtnEl) this.touchExitBtnEl.textContent = onFoot ? 'CAR' : 'EXIT';
+    if (this.gasBtnEl) this.gasBtnEl.textContent = onFoot ? 'WALK' : 'GAS';
+    if (this.brakeBtnEl) this.brakeBtnEl.textContent = onFoot ? 'BACK' : 'BRK';
+    if (this.driftBtnEl) this.driftBtnEl.textContent = onFoot ? 'RUN' : 'DRIFT';
+    if (this.nosBtnEl) this.nosBtnEl.style.display = onFoot ? 'none' : '';
+    if (!onFoot) this.enterPromptEl?.classList.remove('is-visible');
+  }
+
+  setCameraLabel(label) { if (this.camLabelEl) this.camLabelEl.textContent = label; }
+  setDayLabel(isNight) { if (this.dayLabelEl) this.dayLabelEl.textContent = isNight ? 'Night' : 'Day'; }
+  setTimeLabel(mode) {
+    if (!this.dayLabelEl) return;
+    const labels = { day: 'Day', sunset: 'Sunset', night: 'Night', auto: 'Auto' };
+    this.dayLabelEl.textContent = labels[mode] || 'Day';
+  }
+  setLightsState(isOn, label = 'Auto') {
+    this.lightsBtn?.classList.toggle('is-on', !!isOn);
+    if (this.lightsLabelEl) this.lightsLabelEl.textContent = label;
+  }
+  setWeatherState(isRain) {
+    this.weatherBtn?.classList.toggle('is-rain', !!isRain);
+    if (this.weatherLabelEl) this.weatherLabelEl.textContent = isRain ? 'Rain' : 'Clear';
+  }
+  setQualityLabel(q) { if (this.qualLabelEl) this.qualLabelEl.textContent = q === 'high' ? 'High' : 'Low'; }
+  setMutedState(muted) {
+    this.soundBtn?.classList.toggle('is-muted', muted);
+    if (this.soundOnIcon) this.soundOnIcon.style.display = muted ? 'none' : '';
+    if (this.soundOffIcon) this.soundOffIcon.style.display = muted ? '' : 'none';
+    const label = document.getElementById('btn-sound-label');
+    if (label) label.textContent = muted ? 'Muted' : 'SFX';
+  }
+
+  getLandmarkGlyph(id) {
+    const map = {
+      beach: '⛱',
+      gamHome: '⌂',
+      petrol: 'F',
+      dhabaE: 'D',
+      dhabaW: 'D',
+      repair: 'R',
+      repairHw: 'R',
+      toll: 'T',
+      station: 'S',
+      busStand: 'B',
+      city: 'M',
+      market: '₹',
+      talav: '≈',
+      riverGhat: '≈',
+      bridge: 'P',
+      village: 'G',
+      fort: 'K',
+      statue: 'O',
+      ghat: '▲',
+    };
+    return map[id] || '•';
+  }
+
+  // Lightweight zoomed GTA-style GPS Radar: player always centered, arrow rotates with heading,
+  // road network scrolls smoothly beneath, nearby landmark badges stay crisp & upright!
+  drawRadarOverlay(ctx, staticImg, sz, activeX, activeZ, activeYaw, onFoot, physics, traffic, police = null, missionSystem = null) {
+    const half = sz * 0.5;
+    const baseSz = this.radarBaseSize;
+    const zoom = 2.05; // Tight GTA-style street/highway radar zoom around the player!
+    const baseScale = (baseSz * 0.44) / 390; // px per world meter in staticRadar
+    const pxPerMeter = baseScale * zoom;
+
+    ctx.clearRect(0, 0, sz, sz);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(half, half, half, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Subtle dark ocean/radar backdrop outside map bounds
+    ctx.fillStyle = '#111a22';
+    ctx.fillRect(0, 0, sz, sz);
+
+    // Draw zoomed pre-rendered road/river/rail/town layer centered on player (1 GPU drawImage!)
+    const px = baseSz * 0.5 + activeX * baseScale;
+    const py = baseSz * 0.5 + activeZ * baseScale;
+    ctx.save();
+    ctx.translate(half, half);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-px, -py);
+    ctx.drawImage(staticImg, 0, 0);
+    ctx.restore();
+
+    // Subtle concentric GPS range ring for crisp radar feel
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(half, half, half * 0.52, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const toRadar = (wx, wz) => ({
+      rx: half + (wx - activeX) * pxPerMeter,
+      ry: half + (wz - activeZ) * pxPerMeter,
+    });
+
+    // Glowing purple/cyan road-following GPS route line pointing to active waypoint (or rim indicator if off-radar)
+    if (this.activeWaypoint && this.activeRoute?.length >= 2) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const trace = () => {
+        ctx.beginPath();
+        for (let i = 0; i < this.activeRoute.length; i++) {
+          const rp = toRadar(this.activeRoute[i].x, this.activeRoute[i].z);
+          if (i === 0) ctx.moveTo(rp.rx, rp.ry);
+          else ctx.lineTo(rp.rx, rp.ry);
+        }
+      };
+      ctx.strokeStyle = 'rgba(168, 85, 247, 0.72)';
+      ctx.lineWidth = 6.2;
+      trace();
+      ctx.stroke();
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 2.6;
+      trace();
+      ctx.stroke();
+      ctx.restore();
+
+      const wp = toRadar(this.activeWaypoint.x, this.activeWaypoint.z);
+      // Clamp waypoint dot cleanly onto radar rim if farther than zoom radius
+      const dx = wp.rx - half;
+      const dy = wp.ry - half;
+      const dist = Math.hypot(dx, dy);
+      const maxR = half - 11;
+      const wx = dist > maxR ? half + (dx / dist) * maxR : wp.rx;
+      const wy = dist > maxR ? half + (dy / dist) * maxR : wp.ry;
+      ctx.fillStyle = '#22d3ee';
+      ctx.strokeStyle = '#a855f7';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(wx, wy, 5.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Crisp nearby landmark icon pills (Petrol Pump, Dhaba, Repair, Station, etc.)
+    ctx.font = 'bold 8px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let i = 0; i < MAP_DESTINATIONS.length; i++) {
+      const d = MAP_DESTINATIONS[i];
+      const pt = toRadar(d.x, d.z);
+      const dist = Math.hypot(pt.rx - half, pt.ry - half);
+      if (dist > half + 4) continue;
+      ctx.fillStyle = d.color;
+      ctx.strokeStyle = 'rgba(12, 16, 22, 0.9)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(pt.rx, pt.ry, 6.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(this.getLandmarkGlyph(d.id), pt.rx, pt.ry + 0.5);
+    }
+
+    // Mission Start Marker badges (T / B / R) when no mission is active, or pulsing target beacon during mission!
+    const mTarget = missionSystem?.getActiveTarget?.();
+    if (mTarget) {
+      const mp = toRadar(mTarget.x, mTarget.z);
+      ctx.save();
+      ctx.strokeStyle = mTarget.color;
+      ctx.lineWidth = 2.8;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(half, half);
+      ctx.lineTo(mp.rx, mp.ry);
+      ctx.stroke();
+      ctx.restore();
+
+      const dx = mp.rx - half;
+      const dy = mp.ry - half;
+      const dist = Math.hypot(dx, dy);
+      const maxR = half - 12;
+      const tx = dist > maxR ? half + (dx / dist) * maxR : mp.rx;
+      const ty = dist > maxR ? half + (dy / dist) * maxR : mp.ry;
+      const pulseR = 6.2 + Math.sin(performance.now() * 0.01) * 1.4;
+      ctx.fillStyle = mTarget.color;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(tx, ty, pulseR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Tiny directional pointer chevron if target lies outside radar range
+      if (dist > maxR) {
+        const ang = Math.atan2(dy, dx);
+        ctx.save();
+        ctx.translate(half + (dx / dist) * (half - 4), half + (dy / dist) * (half - 4));
+        ctx.rotate(ang);
+        ctx.fillStyle = mTarget.color;
+        ctx.beginPath();
+        ctx.moveTo(4, 0);
+        ctx.lineTo(-3, -3.5);
+        ctx.lineTo(-3, 3.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    } else if (!missionSystem?.active) {
+      ctx.font = '900 8.5px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i < MISSIONS.length; i++) {
+        const m = MISSIONS[i];
+        const pt = toRadar(m.start.x, m.start.z);
+        let dx = pt.rx - half;
+        let dy = pt.ry - half;
+        const dist = Math.hypot(dx, dy);
+        const maxR = half - 11;
+        // Clamp mission icons cleanly to rim so player always spots all 3 missions!
+        const mx = dist > maxR ? half + (dx / dist) * maxR : pt.rx;
+        const my = dist > maxR ? half + (dy / dist) * maxR : pt.ry;
+        ctx.fillStyle = m.colorCss;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(mx, my, 7.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(m.icon, mx, my + 0.5);
+      }
+    }
+
+    // Yellow hazard triangle markers for nearby Stunt Jump Ramps!
+    for (let i = 0; i < STUNT_RAMPS.length; i++) {
+      const r = STUNT_RAMPS[i];
+      const pt = toRadar(r.x, r.z);
+      if (Math.hypot(pt.rx - half, pt.ry - half) > half) continue;
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#111827';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(pt.rx, pt.ry - 5.5);
+      ctx.lineTo(pt.rx + 4.8, pt.ry + 4);
+      ctx.lineTo(pt.rx - 4.8, pt.ry + 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Moving highway traffic dots
+    if (traffic && traffic.vehicles) {
+      ctx.fillStyle = '#fde047';
+      for (let i = 0; i < traffic.vehicles.length; i++) {
+        const tv = traffic.vehicles[i];
+        const pt = toRadar(tv.x, tv.z);
+        if (Math.hypot(pt.rx - half, pt.ry - half) > half) continue;
+        ctx.beginPath();
+        ctx.arc(pt.rx, pt.ry, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Flashing Red/Blue Police Jeep blips (clamped to radar edge so player sees approach direction!)
+    if (police && police.stars > 0 && police.units) {
+      const redFlash = Math.sin(performance.now() * 0.015) >= 0;
+      for (let i = 0; i < police.units.length; i++) {
+        const pu = police.units[i];
+        if (!pu.active) continue;
+        const pt = toRadar(pu.x, pu.z);
+        let dx = pt.rx - half;
+        let dy = pt.ry - half;
+        const d = Math.hypot(dx, dy);
+        const maxR = half - 8;
+        if (d > maxR) {
+          dx = (dx / d) * maxR;
+          dy = (dy / d) * maxR;
+        }
+        ctx.fillStyle = (redFlash !== (i % 2 === 1)) ? '#ef4444' : '#3b82f6';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(half + dx, half + dy, 4.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    // Parked car blip when player is walking on foot
+    if (onFoot) {
+      const cp = toRadar(physics.x, physics.z);
+      ctx.fillStyle = '#38bdf8';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(cp.rx - 3.5, cp.ry - 3.5, 7, 7);
+      ctx.strokeRect(cp.rx - 3.5, cp.ry - 3.5, 7, 7);
+    }
+
+    // Center player directional arrow (rotates 360° with heading!)
+    ctx.save();
+    ctx.translate(half, half);
+    ctx.rotate(-activeYaw + Math.PI);
+    ctx.fillStyle = onFoot ? '#22c55e' : '#f97316';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(0, -8.5);
+    ctx.lineTo(6.2, 6.5);
+    ctx.lineTo(0, 3.0);
+    ctx.lineTo(-6.2, 6.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.restore(); // end circle clip
+  }
+
+  drawDynamicMapOverlay(ctx, staticImg, sz, activeX, activeZ, activeYaw, onFoot, physics, traffic, missionSystem = null) {
+    ctx.clearRect(0, 0, sz, sz);
+    ctx.drawImage(staticImg, 0, 0);
+    const toMap = this.getMapConverter(sz);
+    const scale = sz / 140;
+
+    // Glowing purple/cyan road-following GPS route line (or mission route)
+    const mTarget = missionSystem?.getActiveTarget?.();
+    const routeTarget = mTarget || this.activeWaypoint;
+    if (routeTarget) {
+      const routePts = (!mTarget && this.activeRoute?.length >= 2)
+        ? this.activeRoute
+        : [{ x: activeX, z: activeZ }, { x: routeTarget.x, z: routeTarget.z }];
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const trace = () => {
+        ctx.beginPath();
+        for (let i = 0; i < routePts.length; i++) {
+          const rp = toMap(routePts[i].x, routePts[i].z);
+          if (i === 0) ctx.moveTo(rp.mx, rp.my);
+          else ctx.lineTo(rp.mx, rp.my);
+        }
+      };
+      ctx.strokeStyle = mTarget ? mTarget.color : 'rgba(168, 85, 247, 0.78)';
+      ctx.lineWidth = mTarget ? 2.4 * scale : 4.2 * scale;
+      if (mTarget) ctx.setLineDash([4 * scale, 4 * scale]);
+      trace();
+      ctx.stroke();
+      if (!mTarget) {
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 1.9 * scale;
+        trace();
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      const p2 = toMap(routeTarget.x, routeTarget.z);
+      ctx.fillStyle = mTarget ? mTarget.color : '#22d3ee';
+      ctx.strokeStyle = mTarget ? '#ffffff' : '#a855f7';
+      ctx.lineWidth = 2.2 * scale * 0.65;
+      ctx.beginPath();
+      ctx.arc(p2.mx, p2.my, 4.2 * scale * 0.85, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Playable Mission start marker badges on the full map
+    if (!missionSystem?.active) {
+      ctx.font = `900 ${Math.round(3.6 * scale)}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      MISSIONS.forEach((m) => {
+        const mm = toMap(m.start.x, m.start.z);
+        ctx.fillStyle = m.colorCss;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(mm.mx, mm.my, 3.6 * scale, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(m.icon, mm.mx, mm.my + 0.5);
+      });
+    }
+
+    // Moving NH-53 traffic dots
+    if (traffic && traffic.vehicles) {
+      ctx.fillStyle = '#fde047';
+      for (let i = 0; i < traffic.vehicles.length; i++) {
+        const tv = traffic.vehicles[i];
+        const tm = toMap(tv.x, tv.z);
+        ctx.beginPath();
+        ctx.arc(tm.mx, tm.my, 1.9 * scale, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Parked car pin when player is on foot
+    if (onFoot) {
+      const cm = toMap(physics.x, physics.z);
+      ctx.fillStyle = '#38bdf8';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.2;
+      const bs = 3.0 * scale;
+      ctx.fillRect(cm.mx - bs, cm.my - bs, bs * 2, bs * 2);
+      ctx.strokeRect(cm.mx - bs, cm.my - bs, bs * 2, bs * 2);
+    }
+
+    // Player directional arrow
+    const pm = toMap(activeX, activeZ);
+    ctx.save();
+    ctx.translate(pm.mx, pm.my);
+    ctx.rotate(-activeYaw + Math.PI);
+    ctx.fillStyle = onFoot ? '#22c55e' : '#f97316';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, -6.5 * scale * 0.72);
+    ctx.lineTo(4.8 * scale * 0.72, 5.2 * scale * 0.72);
+    ctx.lineTo(0, 2.5 * scale * 0.72);
+    ctx.lineTo(-4.8 * scale * 0.72, 5.2 * scale * 0.72);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  setCash(amount, delta = 0) {
+    if (this.cashAmountEl) {
+      this.cashAmountEl.textContent = formatINR(amount);
+    }
+    if (delta > 0 && this.cashWalletEl && this.cashDeltaEl) {
+      this.cashDeltaEl.textContent = `+${formatINR(delta)}`;
+      this.cashWalletEl.classList.add('is-bump');
+      this.cashDeltaEl.classList.add('is-visible');
+      if (this.cashDeltaTimer) clearTimeout(this.cashDeltaTimer);
+      this.cashDeltaTimer = setTimeout(() => {
+        this.cashWalletEl?.classList.remove('is-bump');
+        this.cashDeltaEl?.classList.remove('is-visible');
+      }, 2100);
+    }
+  }
+
+  updateMissionHud(missionSystem, focusPos) {
+    if (!this.missionBarEl) return;
+    const st = missionSystem?.getHudState?.(focusPos);
+    if (!st) {
+      this.missionBarEl.classList.remove('is-active', 'is-urgent');
+      return;
+    }
+    this.missionBarEl.classList.add('is-active');
+    this.missionBarEl.classList.toggle('is-urgent', st.timeLeft <= 15);
+    if (this.missionDotEl) this.missionDotEl.style.background = st.color;
+    if (this.missionTextEl) this.missionTextEl.textContent = st.label;
+    if (this.missionDistEl) {
+      this.missionDistEl.textContent = st.dist >= 1000
+        ? `${(st.dist / 1000).toFixed(2)} km`
+        : `${Math.round(st.dist)} m`;
+    }
+    if (this.missionTimerEl) {
+      const s = Math.max(0, Math.ceil(st.timeLeft));
+      const mm = String(Math.floor(s / 60)).padStart(2, '0');
+      const ss = String(s % 60).padStart(2, '0');
+      this.missionTimerEl.textContent = `${mm}:${ss}`;
+    }
+    if (this.missionSafetyEl) {
+      if (st.maxCrashes > 0) {
+        this.missionSafetyEl.style.display = 'inline-block';
+        this.missionSafetyEl.textContent = `♥ ${Math.max(0, st.maxCrashes - st.crashes)}/${st.maxCrashes}`;
+      } else {
+        this.missionSafetyEl.style.display = 'none';
+      }
+    }
+    // Keep generic GPS banner tucked while mission objective bar is showing
+    this.gpsBanner?.classList.remove('is-visible');
+  }
+
+  showBanner(title, sub = '', styleClass = '', ms = 2200) {
+    if (!this.stuntPopupEl) return;
+    this.stuntPopupEl.classList.remove('is-escaped', 'is-wanted-alert', 'is-mission-pass');
+    if (styleClass) this.stuntPopupEl.classList.add(styleClass);
+    if (this.stuntTitleEl) this.stuntTitleEl.textContent = title;
+    if (this.stuntSubEl) this.stuntSubEl.textContent = sub;
+    this.stuntPopupEl.classList.add('is-visible');
+    if (this.stuntTimer) clearTimeout(this.stuntTimer);
+    this.stuntTimer = setTimeout(() => {
+      this.stuntPopupEl?.classList.remove('is-visible', 'is-escaped', 'is-wanted-alert', 'is-mission-pass');
+    }, ms);
+  }
+
+  showStuntPopup(airTime, bonusNitro = 0) {
+    this.showBanner(
+      'STUNT JUMP!',
+      `+${airTime.toFixed(1)}s Air Time${bonusNitro > 0 ? ` • +${bonusNitro}% NOS` : ''}`,
+      '',
+      2200
+    );
+  }
+
+  setBustedVisible(visible) {
+    this.bustedOverlayEl?.classList.toggle('is-visible', !!visible);
+  }
+
+  setPoliceEnabledLabel(enabled) {
+    const btn = document.getElementById('btn-police-toggle');
+    const lbl = document.getElementById('btn-police-label');
+    if (lbl) lbl.textContent = enabled ? 'Police: ON' : 'Police: OFF';
+    btn?.classList.toggle('is-police-on', !!enabled);
+  }
+
+  updatePoliceHud(police) {
+    const stars = police ? police.stars : 0;
+    const isWanted = stars > 0;
+    this.wantedHudEl?.classList.toggle('is-active', isWanted);
+    this.wantedHudEl?.classList.toggle('is-evading', !!(isWanted && police.evading));
+    this.minimapWrapEl?.classList.toggle('is-wanted', isWanted && !police.evading);
+
+    for (let i = 0; i < this.wantedStarEls.length; i++) {
+      this.wantedStarEls[i].classList.toggle('is-lit', i < stars);
+    }
+
+    if (this.wantedStatusEl) {
+      if (isWanted && police.bustedTimer > 0.15) {
+        const pct = Math.min(100, Math.round((police.bustedTimer / police.bustedDuration) * 100));
+        this.wantedStatusEl.textContent = `BUSTING ${pct}%`;
+        this.wantedStatusEl.classList.add('is-visible');
+        this.wantedStatusEl.classList.remove('is-evading');
+      } else if (isWanted && police.evading) {
+        const rem = Math.max(1, Math.ceil(police.escapeDuration - police.escapeTimer));
+        this.wantedStatusEl.textContent = `EVADING ${rem}s`;
+        this.wantedStatusEl.classList.add('is-visible', 'is-evading');
+      } else {
+        this.wantedStatusEl.classList.remove('is-visible', 'is-evading');
+      }
+    }
+  }
+
+  setEnterPrompt(visible, label = '') {
+    if (this.enterPromptEl) {
+      this.enterPromptEl.classList.toggle('is-visible', !!visible);
+    }
+    if (label && this.enterCarNameEl) {
+      this.enterCarNameEl.textContent = label;
+    }
+    if (this.touchExitBtnEl && visible) {
+      this.touchExitBtnEl.textContent = 'ENTER';
+    }
+  }
+
+  setRestOverlay(visible, title = 'Resting at Home…', sub = '+6 Hours • Restoring Health, NOS & Saving Game') {
+    if (this.restTitleEl) this.restTitleEl.textContent = title;
+    if (this.restSubEl) this.restSubEl.textContent = sub;
+    this.restOverlayEl?.classList.toggle('is-visible', !!visible);
+  }
+
+  update(physics, player = null, traffic = null, damageTotal = 0, nearRepairBay = false, enterTarget = null, police = null, missionSystem = null, nearSafeHouse = false) {
+    this.updatePoliceHud(police);
+    const onFoot = !!(player && player.active);
+    const speedVal = onFoot ? Math.abs(player.speed) : physics.speed;
+    if (this.speedEl) this.speedEl.textContent = String(Math.round(speedVal * 3.6));
+    if (this.gearEl) this.gearEl.textContent = onFoot ? '🚶' : String(physics.gear);
+
+    if (enterTarget && onFoot && !nearSafeHouse) {
+      this.setEnterPrompt(true, enterTarget.label);
+    } else if (this.enterPromptEl) {
+      this.enterPromptEl.classList.toggle('is-visible', onFoot && player.nearCar && !nearSafeHouse);
+    }
+    if (this.repairPromptEl) {
+      this.repairPromptEl.classList.toggle('is-visible', nearRepairBay && damageTotal > 0.04 && !nearSafeHouse);
+    }
+    if (this.homePromptEl) {
+      this.homePromptEl.classList.toggle('is-visible', !!nearSafeHouse);
+    }
+    const oxyVal = onFoot ? (player.oxygen ?? 100) : 100;
+    const showOxy = onFoot && (player.swimming || oxyVal < 99.5);
+    if (this.oxygenHudEl) {
+      this.oxygenHudEl.classList.toggle('is-visible', showOxy);
+      this.oxygenHudEl.classList.toggle('is-low', oxyVal < 35);
+    }
+    if (this.oxygenFillEl) {
+      this.oxygenFillEl.style.width = `${Math.max(0, Math.min(100, oxyVal))}%`;
+    }
+    if (this.oxygenPctEl) {
+      this.oxygenPctEl.textContent = `${Math.round(oxyVal)}%`;
+    }
+    if (this.deepWaterWarnEl) {
+      this.deepWaterWarnEl.classList.toggle('is-visible', !!(onFoot && player.deepWarning && !player.drowning));
+    }
+    if (this.healthFillEl) {
+      const pct = Math.max(8, Math.round((1 - damageTotal) * 100));
+      this.healthFillEl.style.width = `${pct}%`;
+      this.healthFillEl.style.background = damageTotal > 0.6 ? '#ef4444' : damageTotal > 0.25 ? '#f59e0b' : '#10b981';
+    }
+    if (this.nosFillEl) {
+      const nosPct = Math.max(0, Math.min(100, Math.round(physics.nitro ?? 100)));
+      this.nosFillEl.style.width = `${nosPct}%`;
+    }
+    if (this.nosBarEl) {
+      this.nosBarEl.classList.toggle('is-firing', !!(physics.nitroActive && !onFoot));
+    }
+
+    if (this.rpmArc) {
+      const arcNorm = onFoot ? Math.min(1, speedVal / 9.5) : Math.min(1, physics.rpmNorm);
+      this.rpmArc.style.strokeDashoffset = String(this.arcLength * (1 - arcNorm));
+      this.rpmArc.style.stroke = (!onFoot && physics.rpmNorm > 0.84) ? '#ef4444' : onFoot ? '#22c55e' : '#f59e0b';
+    }
+
+    const activeX = onFoot ? player.x : physics.x;
+    const activeZ = onFoot ? player.z : physics.z;
+    const activeYaw = onFoot ? player.yaw : physics.yaw;
+    this.updateMissionHud(missionSystem, { x: activeX, z: activeZ });
+
+    // Smart zone label in surface pill!
+    if (this.surfaceEl) {
+      const gam = WORLD_CONFIG.landmarks.gam;
+      const inGam = gam && Math.hypot(activeX - gam.x, activeZ - gam.z) < 48;
+      const inBeach = activeZ < -262 && Math.abs(activeX) < 168;
+      if (inGam) {
+        this.surfaceEl.textContent = nearSafeHouse ? 'My Home • Safe House' : 'Peaceful Gam (Village)';
+      } else if (inBeach) {
+        this.surfaceEl.textContent = activeZ < -314 ? 'Arabian Sea Surf' : 'Sea Beach Coast';
+      } else if (onFoot) {
+        this.surfaceEl.textContent = player.nearCar ? 'On Foot • Near Car' : 'On Foot • Exploring';
+      } else {
+        const { village, market, city, bridge, banyanPond, repairCity, repairHighway, riverGhat, station, busStand, statueCircle, vyaraFort, ghatViewpoint } = WORLD_CONFIG.landmarks;
+        let label = null;
+        if (ghatViewpoint && Math.hypot(activeX - ghatViewpoint.x, activeZ - ghatViewpoint.z) < 24) {
+          label = 'Saputara Viewpoint';
+        } else if (Math.hypot(activeX - repairCity.x, activeZ - repairCity.z) < 8 || Math.hypot(activeX - repairHighway.x, activeZ - repairHighway.z) < 9) {
+          label = 'Car Repair Shop';
+        } else if (Math.hypot(activeX - station.x, activeZ - station.z) < 28) label = 'Vyara Railway Station';
+        else if (Math.hypot(activeX - busStand.x, activeZ - busStand.z) < 16) label = 'Vyara Old Bus Stand';
+        else if (Math.hypot(activeX - statueCircle.x, activeZ - statueCircle.z) < 22) label = 'Statue Circle (Tadkuva)';
+        else if (Math.hypot(activeX - vyaraFort.x, activeZ - vyaraFort.z) < 22) label = 'Vyara Fort (Kanpura)';
+        else if (Math.hypot(activeX - riverGhat.x, activeZ - riverGhat.z) < 22) label = 'Vyara River Front';
+        else if (Math.hypot(activeX - city.x, activeZ - city.z) < 42) label = 'Sai Mall & Tower Rd';
+        else if (Math.hypot(activeX - market.x, activeZ - market.z) < 30) label = 'Surti & DNC Market';
+        else if (Math.hypot(activeX - village.x, activeZ - village.z) < 34) label = 'Kanpura Gaam';
+        else if (Math.hypot(activeX - bridge.x, activeZ - bridge.z) < 26) label = 'Nadi Pull (Bridge)';
+        else if (Math.hypot(activeX - banyanPond.x, activeZ - banyanPond.z) < 36) label = 'Vyara Lake (Talav)';
+        if (!label) {
+          const map = { asphalt: 'Vyara NH-53', ghat: 'Saputara Ghat Rd', dirt: 'Red Dirt Trail', grass: 'Tapi Plains' };
+          label = map[physics.surface] || 'Off-Road';
+        }
+        this.surfaceEl.textContent = label;
+      }
+    }
+
+    // Update live road-aware GPS route, compact distance (m/km) & directional arrow toward next waypoint!
+    if (this.activeWaypoint && !missionSystem?.active) {
+      this.activeRoute = computeGpsRoute(activeX, activeZ, this.activeWaypoint.x, this.activeWaypoint.z);
+      const routeDist = getRouteDistance(this.activeRoute, activeX, activeZ);
+      const steerPt = getGpsSteerTarget(this.activeRoute, activeX, activeZ) || this.activeWaypoint;
+      if (this.gpsDist) this.gpsDist.textContent = formatGpsDistance(routeDist);
+      const dx = steerPt.x - activeX;
+      const dz = steerPt.z - activeZ;
+      const targetAng = Math.atan2(dx, dz);
+      const rel = targetAng - activeYaw;
+      if (this.gpsArrow) {
+        this.gpsArrow.style.transform = `rotate(${(-rel * 180) / Math.PI}deg)`;
+      }
+    } else {
+      this.activeRoute = null;
+    }
+
+    if (this.headingEl) {
+      let deg = (Math.atan2(Math.sin(activeYaw), -Math.cos(activeYaw)) * 180) / Math.PI;
+      deg = ((deg % 360) + 360) % 360;
+      const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+      this.headingEl.textContent = dirs[Math.round(deg / 45) % 8];
+    }
+
+    // Always update compact zoomed GTA-style GPS radar
+    if (this.mapCtx && this.staticRadar) {
+      this.drawRadarOverlay(this.mapCtx, this.staticRadar, 168, activeX, activeZ, activeYaw, onFoot, physics, traffic, police, missionSystem);
+    }
+
+    // Update Full-Screen Interactive Map & live distances when open
+    if (this.mapModal?.classList.contains('is-open') && this.fullMapCtx && this.staticFull) {
+      this.drawDynamicMapOverlay(this.fullMapCtx, this.staticFull, 440, activeX, activeZ, activeYaw, onFoot, physics, traffic, missionSystem);
+      this.destListEl?.querySelectorAll('.dest-item').forEach((row) => {
+        if (row.dataset.missionId) {
+          const m = MISSIONS.find((x) => x.id === row.dataset.missionId);
+          if (m) {
+            const span = row.querySelector('.mission-list-dist');
+            if (span) span.textContent = `${Math.round(Math.hypot(m.start.x - activeX, m.start.z - activeZ))} m away`;
+          }
+          return;
+        }
+        const dest = MAP_DESTINATIONS.find((d) => d.id === row.dataset.destId);
+        if (dest) {
+          const span = row.querySelector('.dest-dist');
+          if (span) span.textContent = `${Math.round(Math.hypot(dest.x - activeX, dest.z - activeZ))} m away`;
+        }
+      });
+    }
+  }
+}

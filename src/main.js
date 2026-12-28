@@ -1,0 +1,1249 @@
+// Bharat Drive 3D — Main entry point
+import * as THREE from 'three';
+import { VEHICLES, WORLD_CONFIG } from './config.js';
+import { MiniIndiaWorld } from './world.js';
+import { sampleHeight, sampleSurface, getGamPeaceFactor, getBeachWaveFactor } from './terrain.js';
+import { buildVehicleModel, tryAttachVehicleGLB } from './vehicles.js';
+import { EnvironmentManager } from './environment.js';
+import { VehiclePhysics } from './physics.js';
+import { SoundEngine } from './audio.js';
+import { DustParticles } from './particles.js';
+import { MonsoonRain } from './rain.js';
+import { InputController } from './controls.js';
+import { HudManager } from './hud.js';
+import { TrafficManager } from './traffic.js';
+import { PlayerCharacter } from './player.js';
+import { PoliceSystem } from './police.js';
+import { MissionSystem, formatINR } from './missions.js';
+import { createFloatingGpsArrow, getGpsSteerTarget } from './gps.js';
+
+const CAMERA_MODES = ['Chase', 'Hood', 'Orbit'];
+const TIME_MODES = ['day', 'sunset', 'night', 'auto'];
+
+class BharatDriveGame {
+  constructor() {
+    this.canvas = document.getElementById('game-canvas');
+    this.quality = window.innerWidth < 768 ? 'high' : 'high';
+    this.timeModeIdx = 0;
+    this.isNight = false;
+    this.headlightMode = 'auto'; // 'auto' | 'on' | 'off'
+    this.isRain = false;
+    this.cameraModeIdx = 0;
+
+    // Renderer tuned for realistic golden-hour lighting & smooth mobile FPS
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.12;
+    this.updatePixelRatio();
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.25, 1600);
+
+    // HDRI / PMREM environment lighting (golden-hour sky + softbox reflections; upgrades seamlessly if ./env/golden_hour.hdr exists)
+    this.envManager = new EnvironmentManager(this.renderer, this.scene);
+
+    // Build Mini-India World & Systems
+    this.world = new MiniIndiaWorld(this.scene);
+    this.traffic = new TrafficManager(this.scene, this.world.highwayLoop);
+    this.police = new PoliceSystem(this.scene);
+    this.police.setEventCallback((evt) => {
+      if (evt.type === 'wanted') {
+        const starsText = '★'.repeat(evt.stars);
+        this.hud?.showBanner(`WANTED: ${evt.reason || 'Crime!'}`, `${starsText}  Gujarat Police Pursuing`, 'is-wanted-alert', 2000);
+      }
+    });
+    this.missions = new MissionSystem(this.scene, {
+      onStartMission: (m) => this.handleMissionStarted(m),
+      onCheckpoint: (m, idx, total, toast) => {
+        this.sound.playCheckpointChime(idx - 1);
+        if (toast) this.hud?.showBanner(toast, `Next stop marked on radar`, '', 2000);
+      },
+      onPassed: (m, base, bonus, total) => {
+        this.sound.playMissionPassed();
+        const sub = bonus > 0
+          ? `+${formatINR(total)} (${formatINR(base)} + ${formatINR(bonus)} Time Bonus)`
+          : `+${formatINR(total)}`;
+        this.hud?.showBanner('MISSION PASSED!', sub, 'is-mission-pass', 4200);
+      },
+      onFailed: (m, reason) => {
+        this.sound.playMissionFailed();
+        this.hud?.showBanner('MISSION FAILED', reason || 'Try again!', 'is-wanted-alert', 3200);
+      },
+      onCancelled: () => {
+        this.hud?.showBanner('MISSION CANCELLED', 'Returned to free-roam', '', 1800);
+      },
+      onCashChange: (cash, delta) => {
+        this.hud?.setCash(cash, delta);
+      },
+      onToast: (msg, type) => {
+        this.hud?.showBanner(type === 'warning' ? 'CAREFUL!' : 'INFO', msg, type === 'warning' ? 'is-wanted-alert' : '', 1800);
+      },
+    });
+    this.bustedRespawnTimer = null;
+    this.player = new PlayerCharacter(this.scene);
+    this.particles = new DustParticles(this.scene);
+    this.rain = new MonsoonRain(this.scene);
+    this.sound = new SoundEngine();
+    this.gpsArrow3D = createFloatingGpsArrow(this.scene);
+
+    // Car accident damage & dent state (0 = showroom new, 1 = wrecked)
+    this.damageState = { front: 0, rear: 0, left: 0, right: 0, total: 0 };
+    this.cameraShake = 0;
+    this.nearRepairBay = false;
+    this.nearSafeHouse = false;
+    this.isResting = false;
+    this.waterRespawnTimer = null;
+    this.waterDamageTriggered = false;
+    this.obstacleBumpCooldown = 0;
+
+    // Load saved car & time mode from Safe House progress (if present)
+    const saved = this.loadSafeHouseSave();
+    const startSpec = (saved?.carId && VEHICLES.find((v) => v.id === saved.carId)) || VEHICLES[0];
+    if (typeof saved?.timeModeIdx === 'number' && saved.timeModeIdx >= 0 && saved.timeModeIdx < TIME_MODES.length) {
+      this.timeModeIdx = saved.timeModeIdx;
+      this.isNight = TIME_MODES[this.timeModeIdx] === 'night';
+      this.world.setTimeMode(TIME_MODES[this.timeModeIdx]);
+    }
+
+    // Primary vehicle: Lifted Off-Road Sports Car (Ferrari 458 Rally) or last saved car
+    this.vehicleIndex = Math.max(0, VEHICLES.indexOf(startSpec));
+    this.vehicleSpawnSeq = 0;
+    this.personalSpec = startSpec;
+    this.personalCarPos = null;
+    this.activeTrafficVehicle = null;
+    this.nearbyEnterTarget = null;
+    this.physics = new VehiclePhysics(startSpec);
+    this.vehicleModel = null;
+    this.spawnVehicleMesh(startSpec);
+
+    // Smooth camera state
+    this.camPos = new THREE.Vector3();
+    this.camLook = new THREE.Vector3();
+    this.snapCamera();
+
+    // HUD & Input
+    this.activeWaypoint = null;
+    this.hud = new HudManager({
+      onSelectVehicle: (id) => this.switchVehicle(id),
+      onToggleExitCar: () => this.toggleExitCar(),
+      onRepair: () => this.repairVehicle(),
+      onRestAtHome: () => this.restAtHome(),
+      onCycleCamera: () => this.cycleCamera(),
+      onToggleDayNight: () => this.toggleDayNight(),
+      onToggleHeadlights: () => this.toggleHeadlights(),
+      onToggleWeather: () => this.toggleWeather(),
+      onToggleQuality: () => this.toggleQuality(),
+      onToggleMute: () => this.toggleMute(),
+      onTogglePolice: () => {
+        const next = this.police.setEnabled(!this.police.enabled);
+        this.hud.setPoliceEnabledLabel(next);
+        this.hud.showBanner(next ? 'POLICE: ON' : 'POLICE: OFF', next ? 'Traffic & toll rules active' : 'Peaceful free-roam mode', next ? '' : 'is-escaped', 1800);
+      },
+      onClearWanted: () => {
+        if (this.police.stars > 0) {
+          this.police.clearAll();
+          this.hud.showBanner('WANTED CLEARED', 'Back to peaceful free-roam', 'is-escaped', 1800);
+        } else {
+          this.hud.showBanner('NO WANTED LEVEL', 'You are already clear', '', 1400);
+        }
+      },
+      onResetCar: () => this.resetCar(),
+      onSetWaypoint: (dest) => this.setWaypoint(dest),
+      onTeleport: (dest) => this.teleportTo(dest),
+      onStartMission: (id) => this.missions.startMission(id),
+      onCancelMission: () => this.missions.cancelMission(),
+    });
+    this.hud.setCash(this.missions.cash, 0);
+    this.hud.setActiveVehicle(startSpec);
+    this.hud.setOnFootMode(false);
+    this.hud.setCameraLabel(CAMERA_MODES[this.cameraModeIdx]);
+    this.hud.setTimeLabel?.(TIME_MODES[this.timeModeIdx]);
+    this.hud.setLightsState?.(false, 'Auto');
+    this.hud.setWeatherState?.(this.isRain);
+    this.hud.setQualityLabel(this.quality);
+
+    this.input = new InputController(this.canvas, {
+      onFirstGesture: () => this.sound.init(),
+      onToggleMap: () => this.hud.toggleMapModal(),
+      onToggleExitCar: () => this.toggleExitCar(),
+      onInteract: () => {
+        if (this.nearSafeHouse) this.restAtHome();
+        else if (this.nearRepairBay && this.damageState.total > 0.04) this.repairVehicle();
+        else this.toggleExitCar();
+      },
+      onCycleCamera: () => this.cycleCamera(),
+      onToggleHeadlights: () => this.toggleHeadlights(),
+      onToggleDayNight: () => this.toggleDayNight(),
+      onResetCar: () => this.resetCar(),
+      onSelectVehicle: (id) => this.switchVehicle(id),
+    });
+
+    // Unlock Web Audio cleanly on the first tap/keypress anywhere (required on mobile browsers)
+    const unlockAudio = () => this.sound.init();
+    window.addEventListener('pointerdown', unlockAudio, { once: true, passive: true });
+    window.addEventListener('touchstart', unlockAudio, { once: true, passive: true });
+    window.addEventListener('keydown', unlockAudio, { once: true, passive: true });
+
+    window.addEventListener('resize', () => this.handleResize());
+    this.handleResize();
+
+    // Hide loading splash cleanly
+    const splash = document.getElementById('loading-splash');
+    if (splash) {
+      splash.classList.add('is-hidden');
+      setTimeout(() => splash.remove(), 450);
+    }
+
+    // Start render loop
+    this.lastTime = performance.now();
+    this.animate = this.animate.bind(this);
+    requestAnimationFrame(this.animate);
+  }
+
+  updatePixelRatio() {
+    const cap = this.quality === 'high' ? 1.8 : 1.0;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
+  }
+
+  handleResize() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.camera.aspect = w / h;
+    // Slightly wider FOV on portrait mobile for awesome road visibility
+    this.camera.fov = w < h ? 70 : 62;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h, false);
+  }
+
+  spawnVehicleMesh(spec) {
+    if (this.vehicleModel) {
+      this.scene.remove(this.vehicleModel.root);
+    }
+    const seq = ++this.vehicleSpawnSeq;
+    const model = buildVehicleModel(spec);
+    this.vehicleModel = model;
+    this.scene.add(model.root);
+    if (this.damageState && model.applyDamageVisuals) {
+      model.applyDamageVisuals(this.damageState);
+    }
+    this.syncVehicleVisuals();
+
+    // Seamlessly upgrade vehicle mesh to realistic .glb if present (keeps procedural mesh as fallback!)
+    tryAttachVehicleGLB(model, spec, () => this.vehicleSpawnSeq === seq && this.vehicleModel === model);
+  }
+
+  applyCrashDamage(hit, isCivilian = true) {
+    const amount = Math.max(0.12, hit.strength * 0.42);
+    const side = hit.side || 'front';
+    this.damageState[side] = Math.min(1, (this.damageState[side] || 0) + amount);
+    this.damageState.total = Math.min(1, (this.damageState.front + this.damageState.rear + this.damageState.left + this.damageState.right) * 0.48);
+    if (this.vehicleModel?.applyDamageVisuals) {
+      this.vehicleModel.applyDamageVisuals(this.damageState);
+    }
+    this.particles.emitSparks(hit.hitX, hit.hitY, hit.hitZ, 12 + Math.round(hit.strength * 14));
+    this.cameraShake = Math.min(0.65, this.cameraShake + hit.strength * 0.45);
+    this.sound.playCrashSound(hit.strength);
+    if (isCivilian) {
+      this.police?.onTrafficHit(hit.impactSpeed ?? 0);
+    }
+    this.missions?.onVehicleCrash(hit.strength);
+  }
+
+  handleMissionStarted(m) {
+    this.clearWaterDamageState();
+    this.setWaypoint(null);
+    const sc = m.spawnCar || m.start;
+
+    if (m.requiredType === 'truck' || m.requiredType === 'bus') {
+      const alreadyRight = !this.player.active && this.activeTrafficVehicle && this.activeTrafficVehicle.type === m.requiredType;
+      if (!alreadyRight) {
+        if (this.activeTrafficVehicle) {
+          this.traffic.parkVehicle(this.activeTrafficVehicle, this.physics);
+          this.activeTrafficVehicle = null;
+        } else if (!this.player.active) {
+          this.savePersonalCarPos();
+        }
+        const acquired = this.traffic.acquireMissionVehicle(m.requiredType, sc.x, sc.z, sc.yaw);
+        if (acquired) {
+          this.activeTrafficVehicle = acquired.vehicle;
+          this.physics.setVehicle(acquired.handoff.spec, false, acquired.handoff);
+          this.player.enterCar();
+          this.hud.setOnFootMode(false);
+          this.hud.setActiveVehicle({ id: acquired.handoff.spec.id, name: acquired.handoff.displayName });
+          this.snapCamera();
+        }
+      }
+    } else if (m.requiredType === 'sports') {
+      // For the NH-53 Speed Checkpoint Race, auto-switch to player's sports car (and align at start line if far away / started from Map)
+      const farFromStart = Math.hypot(this.physics.x - sc.x, this.physics.z - sc.z) > 18;
+      if (this.player.active || this.activeTrafficVehicle || farFromStart) {
+        if (this.activeTrafficVehicle) {
+          this.traffic.parkVehicle(this.activeTrafficVehicle, this.physics);
+          this.activeTrafficVehicle = null;
+        }
+        this.personalCarPos = null;
+        const gh = sampleHeight(sc.x, sc.z, false);
+        this.physics.setVehicle(this.personalSpec, false, {
+          x: sc.x,
+          y: gh + this.personalSpec.dimensions.rideHeight + 0.12,
+          z: sc.z,
+          yaw: sc.yaw,
+          speed: 0,
+        });
+        this.player.enterCar();
+        this.hud.setOnFootMode(false);
+        this.hud.setActiveVehicle(this.personalSpec);
+        this.snapCamera();
+      }
+    }
+
+    this.sound.playMissionStart();
+    this.hud?.showBanner(
+      m.name.toUpperCase(),
+      `Reward: ${formatINR(m.reward)}${m.timeBonusPerSec ? ' + Time Bonus' : ''}`,
+      '',
+      2400
+    );
+  }
+
+  clearWaterDamageState() {
+    if (this.waterRespawnTimer) {
+      clearTimeout(this.waterRespawnTimer);
+      this.waterRespawnTimer = null;
+    }
+    this.waterDamageTriggered = false;
+  }
+
+  handleBusted() {
+    this.clearWaterDamageState();
+    this.missions?.cancelMission('Arrested by Police!');
+    this.sound.playBustedSting();
+    this.hud.setBustedVisible(true);
+    if (this.bustedRespawnTimer) clearTimeout(this.bustedRespawnTimer);
+    this.bustedRespawnTimer = setTimeout(() => {
+      // Leave any hijacked vehicle parked cleanly and respawn player on NH-53 starting point!
+      if (this.activeTrafficVehicle) {
+        this.traffic.parkVehicle(this.activeTrafficVehicle, this.physics);
+        this.activeTrafficVehicle = null;
+      }
+      if (this.player.active) {
+        this.player.enterCar();
+        this.hud.setOnFootMode(false);
+      }
+      this.personalCarPos = null;
+      this.damageState = { front: 0, rear: 0, left: 0, right: 0, total: 0 };
+      if (this.vehicleModel?.applyDamageVisuals) {
+        this.vehicleModel.applyDamageVisuals(this.damageState);
+      }
+      this.physics.setVehicle(this.personalSpec, true);
+      this.hud.setActiveVehicle(this.personalSpec);
+      this.snapCamera();
+      this.hud.setBustedVisible(false);
+      this.police.finishBustedRespawn();
+    }, 2600);
+  }
+
+  repairVehicle() {
+    this.damageState = { front: 0, rear: 0, left: 0, right: 0, total: 0 };
+    if (this.vehicleModel?.applyDamageVisuals) {
+      this.vehicleModel.applyDamageVisuals(this.damageState);
+    }
+    this.physics.vy = Math.max(this.physics.vy, 1.4);
+    this.sound.playRepairSound();
+  }
+
+  loadSafeHouseSave() {
+    try {
+      if (typeof localStorage === 'undefined') return null;
+      const raw = localStorage.getItem('vyara_drive_save_v1');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  saveSafeHouseProgress() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('vyara_drive_save_v1', JSON.stringify({
+          carId: this.personalSpec?.id || 'sterrato',
+          timeModeIdx: this.timeModeIdx,
+          cash: this.missions?.cash ?? 5000,
+          savedAt: Date.now(),
+        }));
+      }
+      this.missions?.saveCash?.();
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  restAtHome() {
+    if (this.isResting) return;
+    this.isResting = true;
+    this.sound.init();
+    this.sound.playRestChime();
+
+    // Advance cycle by 6 hours: Day -> Sunset -> Night -> Morning (Day)
+    const curMode = TIME_MODES[this.timeModeIdx];
+    const nextIdx = curMode === 'night' ? 0 : curMode === 'sunset' ? 2 : curMode === 'day' ? 1 : 0;
+    const nextLabel = nextIdx === 0 ? 'Morning' : nextIdx === 1 ? 'Golden Sunset' : 'Night';
+    this.hud?.setRestOverlay(true, 'Resting at Home…', `+6 Hours → ${nextLabel} • Saving Progress`);
+
+    setTimeout(() => {
+      // Advance time by 6 hours
+      this.timeModeIdx = nextIdx;
+      const mode = TIME_MODES[this.timeModeIdx];
+      this.isNight = mode === 'night';
+      this.world.setTimeMode(mode);
+      this.hud.setTimeLabel?.(mode);
+
+      // Restore 100% health / remove dents, refill 100% Nitro, clear Wanted Stars!
+      this.damageState = { front: 0, rear: 0, left: 0, right: 0, total: 0 };
+      if (this.vehicleModel?.applyDamageVisuals) {
+        this.vehicleModel.applyDamageVisuals(this.damageState);
+      }
+      this.physics.nitro = 100;
+      this.police?.clearAll();
+      this.clearWaterDamageState();
+
+      // Save current car, time & ₹ Cash in localStorage
+      this.saveSafeHouseProgress();
+    }, 620);
+
+    setTimeout(() => {
+      this.hud?.setRestOverlay(false);
+      this.hud?.showBanner(
+        'WELL RESTED!',
+        `+6h (${nextLabel}) • Full Health, NOS & Game Saved`,
+        'is-escaped',
+        2600
+      );
+      this.isResting = false;
+    }, 1350);
+  }
+
+  savePersonalCarPos() {
+    if (this.activeTrafficVehicle) return;
+    this.personalCarPos = {
+      x: this.physics.x,
+      y: this.physics.y,
+      z: this.physics.z,
+      yaw: this.physics.yaw,
+      pitch: this.physics.bodyPitch || 0,
+      roll: this.physics.bodyRoll || 0,
+    };
+  }
+
+  switchVehicle(id) {
+    const spec = VEHICLES.find((v) => v.id === id);
+    if (!spec) return;
+    this.clearWaterDamageState();
+    // Leave any currently driven hijacked truck/bus/auto parked cleanly right where stopped!
+    if (this.activeTrafficVehicle) {
+      this.traffic.parkVehicle(this.activeTrafficVehicle, this.physics);
+      this.activeTrafficVehicle = null;
+    }
+    this.personalSpec = spec;
+    this.personalCarPos = null;
+    // If on foot, spawn the new vehicle neatly beside the player!
+    if (this.player.active) {
+      const fwdX = Math.sin(this.player.yaw);
+      const fwdZ = Math.cos(this.player.yaw);
+      this.physics.x = this.player.x + fwdX * 3.8;
+      this.physics.z = this.player.z + fwdZ * 3.8;
+      this.physics.yaw = this.player.yaw;
+      this.physics.vx = 0;
+      this.physics.vz = 0;
+    }
+    this.damageState = { front: 0, rear: 0, left: 0, right: 0, total: 0 };
+    this.physics.setVehicle(spec, false);
+    this.spawnVehicleMesh(spec);
+    this.hud.setActiveVehicle(spec);
+    this.sound.playBumpThud(0.45);
+  }
+
+  updateNearbyEnterTarget() {
+    if (!this.player.active) {
+      this.nearbyEnterTarget = null;
+      return;
+    }
+    const px = this.player.x;
+    const pz = this.player.z;
+    let best = null;
+
+    // 1. Check parked personal car
+    const pCar = this.personalCarPos || this.physics;
+    const pCenterDist = Math.hypot(px - pCar.x, pz - pCar.z);
+    const pEdgeDist = Math.max(0, pCenterDist - 1.35);
+    if (pEdgeDist <= 4.6) {
+      best = {
+        kind: 'personal',
+        vehicle: null,
+        label: this.personalSpec.name,
+        dist: pEdgeDist,
+      };
+    }
+
+    // 2. Check ALL moving AI & parked traffic vehicles (Trucks, ST Buses, Autos, Taxis, Cars!)
+    const nearTraffic = this.traffic?.findNearestVehicle(px, pz, 5.2);
+    if (nearTraffic && (!best || nearTraffic.dist < best.dist - 0.1)) {
+      best = {
+        kind: 'traffic',
+        vehicle: nearTraffic.vehicle,
+        label: nearTraffic.vehicle.displayName,
+        dist: nearTraffic.dist,
+      };
+    }
+
+    this.nearbyEnterTarget = best;
+    this.player.nearCar = !!best;
+  }
+
+  toggleExitCar() {
+    this.sound.init();
+    if (!this.player.active) {
+      // Stop gently & exit whichever vehicle the player is driving (car, truck, bus, or auto!)
+      this.physics.vx *= 0.12;
+      this.physics.vz *= 0.12;
+      if (this.activeTrafficVehicle) {
+        this.traffic.parkVehicle(this.activeTrafficVehicle, this.physics);
+        this.activeTrafficVehicle = null;
+      } else {
+        this.savePersonalCarPos();
+      }
+      this.player.exitCar(this.physics);
+      this.hud.setOnFootMode(true);
+      this.updateNearbyEnterTarget();
+      this.sound.playBumpThud(0.32);
+      return;
+    }
+
+    // On foot: enter whichever enterable vehicle is closest!
+    this.updateNearbyEnterTarget();
+    const target = this.nearbyEnterTarget;
+
+    if (target && target.kind === 'traffic' && target.vehicle) {
+      const tv = target.vehicle;
+      const wasMoving = tv.mode === 'ai';
+      const hijack = this.traffic.hijackVehicle(tv);
+      if (hijack) {
+        this.activeTrafficVehicle = tv;
+        this.physics.setVehicle(hijack.spec, false, hijack);
+        this.player.enterCar();
+        this.hud.setOnFootMode(false);
+        this.hud.setActiveVehicle({ id: hijack.spec.id, name: hijack.displayName });
+        this.police?.onVehicleHijack(wasMoving);
+        this.sound.playBumpThud(hijack.spec.physics.engineType === 'heavy_diesel' ? 0.58 : 0.34);
+        return;
+      }
+    }
+
+    // Otherwise re-enter personal car right where it was parked
+    if (this.personalCarPos) {
+      this.physics.setVehicle(this.personalSpec, false, {
+        ...this.personalCarPos,
+        speed: 0,
+      });
+      this.personalCarPos = null;
+    } else if (this.physics.spec.isTraffic) {
+      this.physics.setVehicle(this.personalSpec, false);
+    }
+    this.activeTrafficVehicle = null;
+    this.player.enterCar();
+    this.hud.setOnFootMode(false);
+    this.hud.setActiveVehicle(this.personalSpec);
+    this.sound.playBumpThud(0.28);
+  }
+
+  enforceGhatGuardrails() {
+    const rails = this.world?.ghatGuardrails;
+    if (!rails || rails.length === 0 || this.player.active) return;
+    // Only check when inside the Saputara Ghat mountain corridor
+    if (this.physics.x > -186 || this.physics.y < 1.2) return;
+    const minDist = Math.max(1.25, (this.physics.d?.width || 2.0) * 0.52);
+    const minSq = minDist * minDist;
+    let nearest = null;
+    let bestSq = minSq;
+    for (let i = 0; i < rails.length; i++) {
+      const r = rails[i];
+      const dx = this.physics.x - r.x;
+      const dz = this.physics.z - r.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < bestSq) {
+        bestSq = dSq;
+        nearest = r;
+      }
+    }
+    if (nearest) {
+      const dx = this.physics.x - nearest.x;
+      const dz = this.physics.z - nearest.z;
+      const d = Math.sqrt(bestSq) || 0.01;
+      const nx = dx / d;
+      const nz = dz / d;
+      const push = minDist - d;
+      this.physics.x += nx * push * 1.1;
+      this.physics.z += nz * push * 1.1;
+      const vn = this.physics.vx * nx + this.physics.vz * nz;
+      if (vn < 0) {
+        this.physics.vx -= nx * vn * 1.35;
+        this.physics.vz -= nz * vn * 1.35;
+        if (Math.abs(vn) > 3.5) {
+          this.sound.playBumpThud(Math.min(0.65, Math.abs(vn) * 0.06));
+          this.cameraShake = Math.min(0.32, this.cameraShake + 0.14);
+        }
+      }
+    }
+  }
+
+  enforceWorldColliders() {
+    const colliders = this.world?.colliders;
+    if (!colliders || colliders.length === 0 || this.player.active) return;
+    const p = this.physics;
+    const vehR = Math.max(1.05, (p.d?.width || 2.0) * 0.52);
+    const vehLen = (p.d?.length || 4.4) * 0.34;
+    const fwdX = Math.sin(p.yaw);
+    const fwdZ = Math.cos(p.yaw);
+
+    // Sample two discs (front & rear bumper) for long trucks/buses so sides/nose don't ghost into toll islands or buildings!
+    const checks = vehLen > 2.1
+      ? [
+          { ox: fwdX * (vehLen * 0.55), oz: fwdZ * (vehLen * 0.55), r: vehR },
+          { ox: -fwdX * (vehLen * 0.55), oz: -fwdZ * (vehLen * 0.55), r: vehR },
+        ]
+      : [{ ox: 0, oz: 0, r: vehR }];
+
+    let hardestImpact = 0;
+    let impactX = p.x;
+    let impactZ = p.z;
+    let impactNx = 0;
+    let impactNz = 1;
+
+    for (let i = 0; i < colliders.length; i++) {
+      const c = colliders[i];
+      for (let k = 0; k < checks.length; k++) {
+        const ch = checks[k];
+        const px = p.x + ch.ox;
+        const pz = p.z + ch.oz;
+        let nx = 0;
+        let nz = 0;
+        let push = 0;
+
+        if (c.type === 'circle') {
+          const dx = px - c.x;
+          const dz = pz - c.z;
+          const minDist = ch.r + c.r;
+          const dSq = dx * dx + dz * dz;
+          if (dSq >= minDist * minDist) continue;
+          const d = Math.sqrt(dSq) || 0.001;
+          nx = dx / d;
+          nz = dz / d;
+          push = minDist - d;
+        } else {
+          // Axis-aligned solid box collider (toll islands, dhabas, fuel pumps)
+          const closestX = Math.max(c.x - c.hw, Math.min(c.x + c.hw, px));
+          const closestZ = Math.max(c.z - c.hl, Math.min(c.z + c.hl, pz));
+          const dx = px - closestX;
+          const dz = pz - closestZ;
+          const dSq = dx * dx + dz * dz;
+          if (dSq >= ch.r * ch.r) continue;
+          if (dSq > 0.0001) {
+            const d = Math.sqrt(dSq);
+            nx = dx / d;
+            nz = dz / d;
+            push = ch.r - d;
+          } else {
+            // Inside box fallback: eject toward nearest face
+            const distLeft = Math.abs(px - (c.x - c.hw));
+            const distRight = Math.abs((c.x + c.hw) - px);
+            const distBack = Math.abs(pz - (c.z - c.hl));
+            const distFront = Math.abs((c.z + c.hl) - pz);
+            const minFace = Math.min(distLeft, distRight, distBack, distFront);
+            if (minFace === distLeft) { nx = -1; nz = 0; push = distLeft + ch.r; }
+            else if (minFace === distRight) { nx = 1; nz = 0; push = distRight + ch.r; }
+            else if (minFace === distBack) { nx = 0; nz = -1; push = distBack + ch.r; }
+            else { nx = 0; nz = 1; push = distFront + ch.r; }
+          }
+        }
+
+        // Push vehicle solidly outside the obstacle
+        p.x += nx * push * 1.04;
+        p.z += nz * push * 1.04;
+
+        // Bounce & scrub tangential energy realistically
+        const vn = p.vx * nx + p.vz * nz;
+        if (vn < 0) {
+          const impact = Math.abs(vn);
+          const restitution = impact > 3.5 ? 1.24 : 1.02;
+          p.vx -= nx * vn * restitution;
+          p.vz -= nz * vn * restitution;
+          // Slight scraping slowdown along walls
+          p.vx *= 0.94;
+          p.vz *= 0.94;
+          if (impact > hardestImpact) {
+            hardestImpact = impact;
+            impactX = px - nx * ch.r;
+            impactZ = pz - nz * ch.r;
+            impactNx = nx;
+            impactNz = nz;
+          }
+        }
+      }
+    }
+
+    if (hardestImpact > 2.2 && this.obstacleBumpCooldown <= 0) {
+      this.obstacleBumpCooldown = 0.24;
+      const strength = Math.min(1, hardestImpact / 18);
+      if (hardestImpact > 6.0) {
+        // Compute local side for dent visuals
+        const relX = -(impactNx);
+        const relZ = -(impactNz);
+        const fDot = relX * fwdX + relZ * fwdZ;
+        const rDot = relX * (-fwdZ) + relZ * fwdX;
+        const side = Math.abs(fDot) >= Math.abs(rDot)
+          ? (fDot >= 0 ? 'front' : 'rear')
+          : (rDot >= 0 ? 'right' : 'left');
+        this.applyCrashDamage({
+          strength: strength * 0.72,
+          side,
+          hitX: impactX,
+          hitY: p.y + 0.55,
+          hitZ: impactZ,
+        }, false);
+      } else {
+        this.sound.playBumpThud(Math.min(0.55, 0.16 + hardestImpact * 0.05));
+        this.cameraShake = Math.min(0.28, this.cameraShake + 0.08 + hardestImpact * 0.02);
+        this.particles.emitSparks(impactX, p.y + 0.45, impactZ, 5);
+      }
+    }
+  }
+
+  cycleCamera() {
+    this.cameraModeIdx = (this.cameraModeIdx + 1) % CAMERA_MODES.length;
+    const mode = CAMERA_MODES[this.cameraModeIdx];
+    this.hud.setCameraLabel(mode);
+    if (mode === 'Orbit') {
+      const baseYaw = this.player.active ? this.player.yaw : this.physics.yaw;
+      this.input.orbitYaw = baseYaw + Math.PI;
+      this.input.orbitPitch = 0.24;
+    }
+  }
+
+  toggleDayNight() {
+    this.timeModeIdx = (this.timeModeIdx + 1) % TIME_MODES.length;
+    const mode = TIME_MODES[this.timeModeIdx];
+    this.isNight = mode === 'night';
+    this.world.setTimeMode(mode);
+    this.hud.setTimeLabel?.(mode);
+  }
+
+  toggleHeadlights() {
+    if (this.headlightMode === 'auto') this.headlightMode = 'on';
+    else if (this.headlightMode === 'on') this.headlightMode = 'off';
+    else this.headlightMode = 'auto';
+    const label = this.headlightMode === 'on' ? 'On' : this.headlightMode === 'off' ? 'Off' : 'Auto';
+    const isOn = this.headlightMode === 'on' || (this.headlightMode === 'auto' && this.world.nightFactor >= 0.3);
+    this.hud.setLightsState?.(isOn, label);
+  }
+
+  toggleWeather() {
+    this.isRain = !this.isRain;
+    this.world.setRainMode(this.isRain);
+    this.hud.setWeatherState?.(this.isRain);
+  }
+
+  toggleQuality() {
+    this.quality = this.quality === 'high' ? 'low' : 'high';
+    this.world.setQuality(this.quality);
+    this.renderer.shadowMap.enabled = this.quality === 'high';
+    this.updatePixelRatio();
+    this.hud.setQualityLabel(this.quality);
+  }
+
+  toggleMute() {
+    this.sound.init();
+    this.sound.setMuted(!this.sound.muted);
+    this.hud.setMutedState(this.sound.muted);
+  }
+
+  resetCar() {
+    this.clearWaterDamageState();
+    if (this.player.active) {
+      this.player.enterCar();
+      this.hud.setOnFootMode(false);
+    }
+    this.physics.resetToRoad();
+    this.snapCamera();
+  }
+
+  setWaypoint(dest) {
+    this.activeWaypoint = dest;
+    this.world.setWaypoint(dest);
+    this.hud.setWaypoint(dest);
+    if (dest) this.sound.playBumpThud(0.25);
+  }
+
+  teleportTo(dest) {
+    if (!dest) return;
+    this.clearWaterDamageState();
+    // Safe drivable arrival points facing straight into each landmark!
+    const safeSpots = {
+      beach: { x: -10, z: -295, yaw: Math.PI - 0.58 },     // Diagonal coastal vista showing shacks, palms, sand & waves!
+      gamHome: { x: 235, z: 206, yaw: 0.45 },             // Safe House courtyard facing cozy Kacha Ghar & door!
+      city: { x: -24, z: 118, yaw: Math.PI * 0.5 },       // Sai Mall & Tower Rd facing all 8 Vyara shops
+      station: { x: 88, z: 26, yaw: Math.PI * 0.5 },      // Facing Vyara Railway Station & express train!
+      busStand: { x: 26, z: 118, yaw: Math.PI * 0.5 },    // Facing GSRTC Vyara Old Bus Stand!
+      statue: { x: -108, z: 86, yaw: Math.PI },           // Facing Tadkuva Statue Circle roundabout!
+      fort: { x: -104, z: -54, yaw: -Math.PI * 0.75 },    // Facing Vyara Fort (Kanpura) gateway & towers!
+      repair: { x: 2, z: 114, yaw: Math.PI },             // Facing City Auto Garage Repair Bay!
+      repairHw: { x: 64, z: -217, yaw: Math.PI },         // Facing NH-53 Highway Auto Service Bay!
+      market: { x: 84, z: -92, yaw: Math.PI * 0.5 },      // Surti & DNC Market entry aisle
+      village: { x: -64, z: -8, yaw: -Math.PI * 0.5 },    // Kanpura Gaam gate facing Mandir & well
+      bridge: { x: -16, z: 205.5, yaw: Math.PI * 0.5 },   // NH-53 approaching River Bridge (Pull)
+      riverGhat: { x: -34, z: 230, yaw: 0 },              // Facing Vyara River Front & boats!
+      talav: { x: -24, z: -15, yaw: Math.PI * 0.5 },      // Facing Vyara Lake ghat stairs & lotuses
+      toll: { x: 176.2, z: 42, yaw: Math.PI },
+      dhabaE: { x: 192, z: 76, yaw: Math.PI * 0.5 },
+      dhabaW: { x: -192, z: -38, yaw: -Math.PI * 0.5 },
+      petrol: { x: 40, z: -222, yaw: Math.PI },
+      ghat: { x: -302, z: -156, yaw: Math.PI * 0.5 },     // Saputara Valley Viewpoint overlooking Vyara!
+    };
+    const spot = safeSpots[dest.id] || { x: dest.x, z: dest.z, yaw: 0 };
+    if (this.player.active) {
+      this.player.enterCar();
+      this.hud.setOnFootMode(false);
+    }
+    this.physics.x = spot.x;
+    this.physics.z = spot.z;
+    this.physics.yaw = spot.yaw;
+    this.physics.vx = 0;
+    this.physics.vz = 0;
+    this.physics.vy = 0;
+    this.physics.yawRate = 0;
+    const gh = sampleHeight(spot.x, spot.z);
+    this.physics.y = gh + this.physics.d.rideHeight + (this.physics.p.meshGroundAnchored ? 0.06 : 0.35);
+    this.physics.wheelHeights = [gh, gh, gh, gh];
+    this.setWaypoint(null);
+    this.snapCamera();
+  }
+
+  snapCamera() {
+    const fwdX = Math.sin(this.physics.yaw);
+    const fwdZ = Math.cos(this.physics.yaw);
+    this.camPos.set(
+      this.physics.x - fwdX * 8.4,
+      this.physics.y + 3.1,
+      this.physics.z - fwdZ * 8.4
+    );
+    this.camLook.set(
+      this.physics.x + fwdX * 6,
+      this.physics.y + 1.1,
+      this.physics.z + fwdZ * 6
+    );
+  }
+
+  syncVehicleVisuals() {
+    const p = this.physics;
+    const m = this.vehicleModel;
+    if (!m) return;
+
+    // When driving a hijacked AI Truck/Bus/Auto (or walking away from it), keep the personal car parked!
+    if (this.activeTrafficVehicle || (this.player?.active && this.personalCarPos)) {
+      if (this.personalCarPos) {
+        const pp = this.personalCarPos;
+        m.root.position.set(pp.x, 0, pp.z);
+        m.root.rotation.set(0, pp.yaw, 0);
+        m.body.position.set(0, pp.y, 0);
+        m.body.rotation.order = 'ZYX';
+        m.body.rotation.set(pp.pitch || 0, 0, pp.roll || 0);
+      }
+      return;
+    }
+
+    // Position root at vehicle world XZ & average ground elevation
+    const groundAvg = (p.wheelHeights[0] + p.wheelHeights[1] + p.wheelHeights[2] + p.wheelHeights[3]) * 0.25;
+    m.root.position.set(p.x, 0, p.z);
+    m.root.rotation.set(0, p.yaw, 0);
+
+    // Body moves independently with suspension height, pitch (dive/squat), and roll!
+    m.body.position.set(0, p.y, 0);
+    m.body.rotation.order = 'ZYX';
+    m.body.rotation.set(p.bodyPitch, 0, p.bodyRoll);
+
+    // Contact shadow hugs terrain directly beneath car
+    m.contactShadow.position.y = groundAvg + 0.08;
+    const heightGap = Math.max(0, p.y - groundAvg - p.d.rideHeight);
+    m.contactShadow.scale.setScalar(1 + heightGap * 0.14);
+    m.contactShadow.material.opacity = Math.max(0.2, 0.85 - heightGap * 0.3);
+
+    // Each wheel rides precisely on the ground sample beneath it!
+    const r = p.d.wheelRadius;
+    m.wheels.forEach((w, i) => {
+      const wr = w.glbRadius || r;
+      const targetWheelY = Math.max(p.wheelHeights[i] + wr, p.y - p.d.rideHeight - 0.16 + wr * 0.25);
+      const maxWheelY = p.y + wr * 0.72;
+      const wy = Math.min(targetWheelY, maxWheelY);
+
+      const activePivot = w.glbPivot || w.pivot;
+      const activeSpin = w.glbSpin || w.spin;
+      activePivot.position.y = wy;
+      activePivot.rotation.y = w.isFront ? p.steer : 0;
+      activeSpin.rotation.x = p.wheelSpin;
+
+      // Visible coil-over strut stretches between hub and chassis wheel well!
+      const strutTop = p.y + 0.32;
+      const strutLen = Math.max(0.28, strutTop - wy);
+      w.strutGroup.position.y = wy;
+      w.strutGroup.scale.y = strutLen / (p.d.rideHeight + 0.34);
+
+      // Articulated lower control arm angles dynamically with wheel travel!
+      const anchor = m.armAnchors[i];
+      if (anchor) {
+        const innerY = p.y + 0.08;
+        const midY = (innerY + wy) * 0.5;
+        const dy = wy - innerY;
+        const dx = Math.sign(w.x) * 0.46;
+        anchor.arm.position.set(w.x * 0.62, midY, w.z);
+        anchor.arm.rotation.z = Math.atan2(dy, dx);
+      }
+    });
+
+    // Dynamic brake light flare & working headlights (Auto at Sunset/Night/Rain, or manual On/Off via L key / HUD button!)
+    const night = this.world.nightFactor;
+    const rain = this.world.rainFactor || 0;
+    const autoPower = Math.max(
+      THREE.MathUtils.clamp((night - 0.25) / 0.35, 0, 1),
+      rain * 0.65
+    );
+    const headPower = this.headlightMode === 'on' ? 1.0 : this.headlightMode === 'off' ? 0.0 : autoPower;
+    if (this.headlightMode === 'auto') {
+      this.hud?.setLightsState?.(headPower > 0.25, 'Auto');
+    }
+
+    const brakeIntensity = p.isBraking ? 3.2 : (0.38 + headPower * 0.95);
+    const headIntensity = 0.25 + headPower * 2.85;
+    m.brakeLightMat.emissiveIntensity = brakeIntensity;
+    m.headlightMat.emissiveIntensity = headIntensity;
+    if (m.glbBrakeLightMats?.length) {
+      for (let i = 0; i < m.glbBrakeLightMats.length; i++) {
+        m.glbBrakeLightMats[i].emissiveIntensity = brakeIntensity;
+      }
+    }
+    if (m.glbHeadlightMats?.length) {
+      for (let i = 0; i < m.glbHeadlightMats.length; i++) {
+        m.glbHeadlightMats[i].emissiveIntensity = headIntensity;
+      }
+    }
+    if (m.glbSteeringWheel) {
+      m.glbSteeringWheel.rotation.z = p.steer * 1.45;
+    }
+    m.beamMat.opacity = headPower * (this.quality === 'high' ? 0.19 : 0.12);
+    m.headSpot.intensity = headPower * (this.quality === 'high' ? 110 : 48);
+  }
+
+  updateCamera(dt) {
+    const mode = CAMERA_MODES[this.cameraModeIdx];
+
+    if (this.player.active) {
+      const pl = this.player;
+      const fwdX = Math.sin(pl.yaw);
+      const fwdZ = Math.cos(pl.yaw);
+
+      if (mode === 'Orbit') {
+        const d = Math.min(this.input.orbitDistance, 14);
+        const oy = this.input.orbitYaw;
+        const op = this.input.orbitPitch;
+        const desiredPos = new THREE.Vector3(
+          pl.x + Math.sin(oy) * Math.cos(op) * d,
+          pl.y + Math.sin(op) * d + 1.5,
+          pl.z + Math.cos(oy) * Math.cos(op) * d
+        );
+        this.camPos.lerp(desiredPos, 1 - Math.exp(-dt * 9.5));
+        this.camLook.set(pl.x, pl.y + 1.35, pl.z);
+        this.camera.position.copy(this.camPos);
+        this.camera.lookAt(this.camLook);
+      } else {
+        // Smooth over-the-shoulder / GTA third-person character camera
+        const desiredPos = new THREE.Vector3(
+          pl.x - fwdX * 4.8,
+          pl.y + 2.55,
+          pl.z - fwdZ * 4.8
+        );
+        const desiredLook = new THREE.Vector3(
+          pl.x + fwdX * 4.2,
+          pl.y + 1.45,
+          pl.z + fwdZ * 4.2
+        );
+        this.camPos.lerp(desiredPos, 1 - Math.exp(-dt * 8.5));
+        this.camLook.lerp(desiredLook, 1 - Math.exp(-dt * 12));
+        this.camera.position.copy(this.camPos);
+        this.camera.lookAt(this.camLook);
+      }
+      return;
+    }
+
+    const p = this.physics;
+    const fwdX = Math.sin(p.yaw);
+    const fwdZ = Math.cos(p.yaw);
+    const speedZoom = Math.min(2.6, (p.speed / 55) * 2.4);
+    const camCfg = p.spec.camera || null;
+
+    if (mode === 'Chase') {
+      // Automatically pull Chase Camera further back & higher for heavy Indian Trucks & ST Buses!
+      const baseDist = camCfg ? camCfg.dist : (p.spec.id === 'thar' ? 9.2 : 8.4);
+      const baseHeight = camCfg ? camCfg.height : (p.spec.id === 'thar' ? 3.55 : 3.05);
+      const lookY = camCfg ? camCfg.lookY : (p.spec.id === 'thar' ? 1.45 : 1.05);
+      const dist = baseDist + speedZoom;
+      const desiredPos = new THREE.Vector3(
+        p.x - fwdX * dist,
+        p.y + baseHeight + Math.max(0, -p.bodyPitch * 1.5),
+        p.z - fwdZ * dist
+      );
+      const desiredLook = new THREE.Vector3(
+        p.x + fwdX * (camCfg && baseDist > 12 ? 10.5 : 7.5),
+        p.y + lookY,
+        p.z + fwdZ * (camCfg && baseDist > 12 ? 10.5 : 7.5)
+      );
+      const smooth = 1 - Math.exp(-dt * 7.2);
+      this.camPos.lerp(desiredPos, smooth);
+      this.camLook.lerp(desiredLook, 1 - Math.exp(-dt * 10.5));
+      this.camera.position.copy(this.camPos);
+      this.camera.lookAt(this.camLook);
+    } else if (mode === 'Hood') {
+      const hoodY = camCfg ? camCfg.hoodY : (p.spec.id === 'thar' ? 1.38 : 1.02);
+      const hoodZ = camCfg ? camCfg.hoodZ : (p.spec.id === 'thar' ? 0.45 : 0.72);
+      this.camera.position.set(
+        p.x + fwdX * hoodZ,
+        p.y + hoodY,
+        p.z + fwdZ * hoodZ
+      );
+      this.camera.lookAt(
+        p.x + fwdX * 26,
+        p.y + hoodY - 0.55 - p.bodyPitch * 6.5,
+        p.z + fwdZ * 26
+      );
+    } else {
+      const d = Math.max(this.input.orbitDistance, camCfg && camCfg.dist > 12 ? 14.5 : 0);
+      const oy = this.input.orbitYaw;
+      const op = this.input.orbitPitch;
+      const desiredPos = new THREE.Vector3(
+        p.x + Math.sin(oy) * Math.cos(op) * d,
+        p.y + Math.sin(op) * d + (camCfg ? camCfg.lookY + 0.5 : 1.2),
+        p.z + Math.cos(oy) * Math.cos(op) * d
+      );
+      this.camPos.lerp(desiredPos, 1 - Math.exp(-dt * 9.5));
+      this.camLook.set(p.x, p.y + (camCfg ? camCfg.lookY : 0.9), p.z);
+      this.camera.position.copy(this.camPos);
+      this.camera.lookAt(this.camLook);
+    }
+  }
+
+  animate(now) {
+    requestAnimationFrame(this.animate);
+    const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+    this.lastTime = now;
+
+    // Driving vs On-Foot update
+    if (this.obstacleBumpCooldown > 0) this.obstacleBumpCooldown = Math.max(0, this.obstacleBumpCooldown - dt);
+    const rainFactor = this.world.rainFactor || 0;
+    const isBusted = !!this.police?.bustedActive;
+    const activeInput = isBusted ? { gas: false, brake: false, left: false, right: false, handbrake: true, horn: false, sprint: false, jump: false } : this.input.state;
+    if (this.player.active) {
+      // Keep parked active vehicle settled on handbrake
+      this.physics.update(dt, { gas: false, brake: false, left: false, right: false, handbrake: true }, rainFactor);
+      if (!this.isDrowning) {
+        this.player.update(dt, activeInput, this.personalCarPos || this.physics);
+        if (this.player.drowning) {
+          this.isDrowning = true;
+          this.sound.playCrashSound(0.35);
+          this.hud?.setRestOverlay(true, 'DROWNED!', 'Respawning safely on dry sandy beach…');
+          setTimeout(() => {
+            this.player.respawnOnDryBeach();
+            this.snapCamera();
+            this.hud?.setRestOverlay(false);
+            this.hud?.showBanner('BACK ON SHORE', 'Stay near shallow water or dry sand', '', 2000);
+            this.isDrowning = false;
+          }, 1700);
+        }
+      }
+      this.updateNearbyEnterTarget();
+    } else {
+      this.physics.update(dt, activeInput, rainFactor);
+      this.enforceGhatGuardrails();
+      this.enforceWorldColliders();
+
+      // Deep-water engine stall & safe road respawn
+      if (this.physics.engineStalled && !this.waterDamageTriggered && !isBusted) {
+        this.waterDamageTriggered = true;
+        this.sound.playCrashSound(0.45);
+        this.hud.showBanner('VEHICLE WATER-DAMAGED!', 'Respawning on road…', 'is-wanted-alert', 2350);
+        if (this.waterRespawnTimer) clearTimeout(this.waterRespawnTimer);
+        this.waterRespawnTimer = setTimeout(() => {
+          this.waterRespawnTimer = null;
+          this.waterDamageTriggered = false;
+          this.physics.resetToRoad();
+          if (this.activeTrafficVehicle) {
+            this.traffic.syncPlayerDrivenVehicle(this.activeTrafficVehicle, this.physics, 0.016);
+          }
+          this.snapCamera();
+        }, 2300);
+      }
+
+      if (this.activeTrafficVehicle) {
+        this.traffic.syncPlayerDrivenVehicle(this.activeTrafficVehicle, this.physics, dt);
+      }
+      if (this.physics.lastBumpEvent > 0.25) {
+        this.sound.playBumpThud(this.physics.lastBumpEvent);
+      }
+      if (this.physics.lastStuntBonus) {
+        const bonus = this.physics.lastStuntBonus;
+        this.physics.lastStuntBonus = null;
+        this.hud.showStuntPopup(bonus.airTime, bonus.bonusNitro);
+        this.sound.playStuntChime();
+      }
+    }
+
+    // Authentic NH-53 Indian Traffic AI (smart overtaking, honking & solid collisions!)
+    this.traffic.update(
+      dt,
+      this.world.nightFactor,
+      this.physics,
+      this.player,
+      activeInput.horn,
+      (hit) => this.applyCrashDamage(hit, true),
+      this.personalCarPos,
+      (type, dist) => this.sound.playTrafficHorn(type, dist)
+    );
+
+    // GTA 5-Style Indian Police Jeep Pursuit AI (1–3 Stars, 15s Escape, 4s Pinned Busted!)
+    const policeTarget = this.player.active ? this.player : this.physics;
+    this.police.update(
+      dt,
+      policeTarget,
+      this.world.nightFactor,
+      (hit) => this.applyCrashDamage(hit, false),
+      () => this.handleBusted(),
+      () => {
+        this.sound.playEscapeChime();
+        this.hud.showBanner('ESCAPED!', 'Lost Gujarat Police pursuit', 'is-escaped', 2500);
+      }
+    );
+
+    // Check if player is inside either Auto Repair Shop drive-in bay or at Village Safe House door!
+    this.nearRepairBay = false;
+    const fxCheck = this.player.active ? this.player.x : this.physics.x;
+    const fzCheck = this.player.active ? this.player.z : this.physics.z;
+    if (this.world.repairPads) {
+      for (let i = 0; i < this.world.repairPads.length; i++) {
+        const rp = this.world.repairPads[i];
+        if (Math.hypot(fxCheck - rp.x, fzCheck - rp.z) < 6.2) {
+          this.nearRepairBay = true;
+          break;
+        }
+      }
+    }
+    const sh = WORLD_CONFIG.landmarks.safeHouse;
+    this.nearSafeHouse = !!(sh && !this.isResting && Math.hypot(fxCheck - sh.doorX, fzCheck - sh.doorZ) < (this.player.active ? 5.2 : 8.5));
+
+    // Visual sync
+    this.syncVehicleVisuals();
+    if (!this.activeTrafficVehicle && this.vehicleModel?.body.userData.twistZ) {
+      this.vehicleModel.body.rotation.z += this.vehicleModel.body.userData.twistZ;
+    }
+    const focusPos = this.player.active ? this.player : this.physics;
+    this.missions?.update(dt, focusPos, this.player.active ? 0 : this.physics.speed, this.player.active);
+    this.world.update(dt, focusPos, !this.player.active);
+    this.envManager?.updateLighting(this.world.nightFactor, this.world.rainFactor);
+    if (this.world?.fog?.color) {
+      this.renderer.setClearColor(this.world.fog.color, 1);
+    }
+    this.particles.update(dt, this.physics, this.quality, this.damageState.total, this.player);
+    this.updateCamera(dt);
+    this.rain?.update(dt, this.camera.position, this.world.rainFactor, this.quality);
+
+    // Dynamic Nitro Boost camera FOV rush!
+    const baseFov = window.innerWidth < window.innerHeight ? 70 : 62;
+    const nosBoostFov = (!this.player.active && this.physics.nitroActive) ? 10.5 : 0;
+    const speedFov = (!this.player.active) ? Math.min(4.5, this.physics.speed * 0.06) : 0;
+    const targetFov = baseFov + nosBoostFov + speedFov;
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6.5);
+      this.camera.updateProjectionMatrix();
+    }
+
+    // Micro camera shake on hard traffic accident impacts!
+    if (this.cameraShake > 0.004) {
+      this.camera.position.x += (Math.random() - 0.5) * this.cameraShake * 0.65;
+      this.camera.position.y += (Math.random() - 0.5) * this.cameraShake * 0.45;
+      this.cameraShake *= Math.exp(-8.5 * dt);
+    }
+
+    // Sound & HUD update
+    const engineDead = !this.player.active && this.physics.engineStalled;
+    const gamPeaceFactor = getGamPeaceFactor(focusPos.x, focusPos.z);
+    const beachWaveFactor = getBeachWaveFactor(focusPos.x, focusPos.z);
+    this.sound.update({
+      dt,
+      rpmNorm: (this.player.active || engineDead) ? 0.04 : this.physics.rpmNorm,
+      throttle: (!this.player.active && !engineDead && this.input.state.gas) ? 1 : 0,
+      speedAbs: this.player.active ? Math.abs(this.player.speed) : this.physics.speed,
+      skidAmount: this.player.active ? 0 : this.physics.skidAmount,
+      isBraking: !this.player.active && (this.physics.isBraking || this.input.state.brake),
+      handbrake: !this.player.active && this.input.state.handbrake,
+      gear: this.physics.gear,
+      surface: this.player.active ? sampleSurface(this.player.x, this.player.z) : this.physics.surface,
+      vehiclePhysics: this.physics.p,
+      horn: this.input.state.horn,
+      nitroActive: !this.player.active && !engineDead && this.physics.nitroActive,
+      rainFactor: this.world.rainFactor,
+      waterZone: this.player.active ? this.player.waterZone : this.physics.waterZone,
+      gamPeaceFactor,
+      beachWaveFactor,
+      onFoot: this.player.active,
+      playerSpeed: this.player.active ? Math.abs(this.player.speed) : 0,
+      playerGrounded: this.player.grounded,
+      playerRunning: !!(activeInput.sprint || activeInput.handbrake),
+      policeStars: this.police.stars,
+      policeDist: this.police.nearestDist,
+    });
+    // Update floating 3D GPS Direction Arrow above player car/character
+    const missionTgt = this.missions?.getActiveTarget?.();
+    const arrowTarget = missionTgt
+      ? missionTgt
+      : (this.activeWaypoint
+          ? (getGpsSteerTarget(this.hud?.activeRoute, focusPos.x, focusPos.z) || this.activeWaypoint)
+          : null);
+    this.gpsArrow3D?.update(focusPos, arrowTarget, this.player.active, now * 0.001);
+
+    // Auto-clear GPS waypoint within 25m with soft arrival chime & "Arrived at [Destination]!" banner!
+    if (this.activeWaypoint && !missionTgt) {
+      const dist = Math.hypot(focusPos.x - this.activeWaypoint.x, focusPos.z - this.activeWaypoint.z);
+      if (dist <= 25) {
+        const destName = this.activeWaypoint.name || 'Destination';
+        this.setWaypoint(null);
+        this.sound.playArrivalChime();
+        this.hud?.showBanner(`Arrived at ${destName}!`, 'GPS route cleared', 'is-escaped', 2800);
+      }
+    }
+
+    this.hud.update(this.physics, this.player, this.traffic, this.damageState.total, this.nearRepairBay, this.nearbyEnterTarget, this.police, this.missions, this.nearSafeHouse);
+
+    this.renderer.render(this.scene, this.camera);
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  new BharatDriveGame();
+});
+
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}

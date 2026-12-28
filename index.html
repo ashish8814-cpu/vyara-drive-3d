@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d6b3d" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Vyara Drive" />
+  <meta name="description" content="Bharat Drive 3D — Realistic open-world Indian highway driving game built with Three.js and custom suspension physics." />
+  <title>Vyara Drive 3D — Gujarat Open World</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%230d6b3d'/><text x='16' y='21' font-size='13' font-family='sans-serif' font-weight='bold' fill='%23facc15' text-anchor='middle'>NH</text></svg>" />
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+  <canvas id="game-canvas" aria-label="3D Vyara Gujarat Open-World Driving Game"></canvas>
+
+  <!-- Minimal Loading Overlay -->
+  <div id="loading-splash" class="loading-splash">
+    <span class="loading-badge">NH 53 • Vyara, Gujarat (GJ-26)</span>
+    <div class="loading-title">Vyara Drive 3D</div>
+    <div class="loading-sub">Loading Vyara Station, Sai Mall, Surti Bazar &amp; River Front…</div>
+  </div>
+
+  <!-- Minimalist HUD -->
+  <div class="hud-layer">
+    <div class="hud-top">
+      <div class="hud-top-left">
+        <div id="cash-wallet" class="cash-wallet" aria-live="polite" aria-label="Cash Balance">
+          <span id="cash-amount" class="cash-amount">₹ 5,000</span>
+          <span id="cash-delta" class="cash-delta" aria-hidden="true">+₹ 0</span>
+        </div>
+      </div>
+
+      <div class="hud-actions">
+        <button id="btn-exit-car" class="hud-btn is-exit" type="button" title="Exit / Enter Car (F)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          <span id="btn-exit-label">Exit Car</span>
+        </button>
+        <button id="btn-switch-car" class="hud-btn is-primary" type="button" title="Switch vehicle anywhere">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 17h14M6 12l2-5h8l2 5M4 17a2 2 0 1 0 4 0M16 17a2 2 0 1 0 4 0M3 14v3h18v-3l-2-2H5l-2 2z"/></svg>
+          <span>Switch Car</span>
+        </button>
+        <button id="btn-fullscreen" class="hud-btn is-fullscreen" type="button" aria-pressed="false" title="Toggle Fullscreen">
+          <svg id="icon-fs-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+          <svg id="icon-fs-exit" style="display:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+          <span id="btn-fs-label">Full</span>
+        </button>
+        <div class="hud-menu-wrap">
+          <button id="btn-menu-toggle" class="hud-btn is-menu-toggle" type="button" aria-expanded="false" aria-controls="hud-menu-drawer" title="Settings &amp; Menu">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>Menu</span>
+          </button>
+          <div id="hud-menu-drawer" class="hud-menu-drawer" aria-hidden="true">
+            <button id="btn-map" class="hud-btn is-map" type="button" title="Open Map &amp; Where to Go (M)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+              <span>Map</span>
+            </button>
+            <button id="btn-day" class="hud-btn" type="button" title="Cycle Time: Day / Sunset / Night (N)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/></svg>
+              <span id="btn-day-label">Day</span>
+            </button>
+            <button id="btn-weather" class="hud-btn is-weather" type="button" title="Weather: Clear / Rain (Monsoon)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 17.58A5 5 0 0 0 18 8h-1.26A8 8 0 1 0 4 16.25"/><line x1="8" y1="16" x2="8" y2="21"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="16" y1="16" x2="16" y2="21"/></svg>
+              <span id="btn-weather-label">Clear</span>
+            </button>
+            <button id="btn-lights" class="hud-btn is-lights" type="button" title="Toggle Headlights (L)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 5H9a6 6 0 0 0 0 14h5a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z"/><line x1="18" y1="8" x2="22" y2="7"/><line x1="18" y1="12" x2="22" y2="12"/><line x1="18" y1="16" x2="22" y2="17"/></svg>
+              <span id="btn-lights-label">Auto</span>
+            </button>
+            <button id="btn-cam" class="hud-btn" type="button" title="Change camera (C)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+              <span id="btn-cam-label">Chase</span>
+            </button>
+            <button id="btn-horn-hud" class="hud-btn is-horn" type="button" title="Indian Pressure Horn (Hold H)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l12-5v12L3 13v-2z"/><path d="M18.5 8.5a5 5 0 0 1 0 7"/><path d="M21 6a9 9 0 0 1 0 12"/></svg>
+              <span>Horn</span>
+            </button>
+            <button id="btn-qual" class="hud-btn" type="button" title="Graphics Quality">
+              <span id="btn-qual-label">High</span>
+            </button>
+            <button id="btn-sound" class="hud-btn" type="button" title="Mute / Unmute Audio">
+              <svg id="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+              <svg id="icon-sound-off" style="display:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+              <span id="btn-sound-label">SFX</span>
+            </button>
+            <button id="btn-police-toggle" class="hud-btn is-police-on" type="button" title="Toggle Police Chases ON / OFF">
+              <span id="btn-police-label">Police: ON</span>
+            </button>
+            <button id="btn-clear-wanted" class="hud-btn" type="button" title="Clear active Wanted Stars immediately">
+              <span>Clear Wanted</span>
+            </button>
+            <button id="btn-reset" class="hud-btn" type="button" title="Reset to road (R)">
+              <span>↺ Reset</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- GTA-Style Live GPS Radar Mini-Map (Bottom-Left on Desktop, Top-Left on Mobile) -->
+    <div class="radar-dock">
+      <div id="minimap-open" class="minimap-wrap" role="button" tabindex="0" title="Open Full Map (M)" aria-label="Open Full Map">
+        <canvas id="minimap-canvas" width="168" height="168"></canvas>
+        <span class="compass-pip is-n">N</span>
+        <span class="compass-pip is-e">E</span>
+        <span class="compass-pip is-s">S</span>
+        <span class="compass-pip is-w">W</span>
+        <span id="hud-heading" class="compass-badge">N</span>
+      </div>
+      <div class="surface-pill">
+        <span class="surface-dot"></span>
+        <span id="hud-surface">Vyara NH-53</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Compact Top-Center Mission Objective Bar -->
+  <div id="mission-bar" class="mission-bar" aria-live="polite">
+    <span id="mission-dot" class="mission-dot"></span>
+    <span id="mission-text" class="mission-text">Deliver Cargo to Hilltop</span>
+    <span class="mission-sep">—</span>
+    <span id="mission-dist" class="mission-dist">1.2 km</span>
+    <span class="mission-sep">|</span>
+    <span id="mission-timer" class="mission-timer">02:15</span>
+    <span id="mission-safety" class="mission-safety" style="display:none">3/3</span>
+    <button id="btn-cancel-mission" class="mission-cancel" type="button" title="Cancel active mission">Cancel</button>
+  </div>
+
+  <!-- Live GPS Waypoint Direction Banner -->
+  <div id="gps-banner" class="gps-banner" aria-live="polite">
+    <span id="gps-arrow" class="gps-arrow">▲</span>
+    <span id="gps-name" class="gps-name">📍 Sea Beach</span>
+    <span class="mission-sep">—</span>
+    <span id="gps-dist" class="gps-dist">1.2 km</span>
+    <button id="gps-clear" class="gps-clear" type="button" title="Cancel GPS route">✖</button>
+  </div>
+
+  <!-- Contextual Enter Car Prompt (shown when walking near parked car) -->
+  <button id="enter-prompt" class="enter-prompt" type="button">
+    <kbd>F</kbd> Enter <span id="enter-car-name">Ferrari 458 Rally</span>
+  </button>
+
+  <!-- Contextual Repair Car Prompt (shown inside Auto Garage / Service Bay) -->
+  <button id="repair-prompt" class="enter-prompt is-repair" type="button">
+    <kbd>E</kbd> Repair Car &amp; Remove Dents
+  </button>
+
+  <!-- Contextual Safe House Prompt (shown at Village Home door) -->
+  <button id="home-prompt" class="enter-prompt is-home" type="button">
+    <kbd>E</kbd> Enter Home / Rest
+  </button>
+
+  <!-- Smooth Safe House Rest / Drowned Fade Overlay -->
+  <div id="rest-fade-overlay" class="rest-fade-overlay" aria-live="polite">
+    <div id="rest-fade-title" class="rest-fade-title">Resting at Home…</div>
+    <div id="rest-fade-sub" class="rest-fade-sub">+6 Hours • Restoring Health, NOS &amp; Saving Game</div>
+  </div>
+
+  <!-- Deep Water Warning Banner & Oxygen / Stamina Bar (On Foot Swimming) -->
+  <div id="deep-water-warn" class="deep-water-warn" aria-live="assertive">⚠️ DEEP WATER! SWIM BACK TO SHORE</div>
+  <div id="oxygen-hud" class="oxygen-hud" aria-label="Oxygen / Stamina">
+    <span class="oxygen-label">O₂</span>
+    <div class="oxygen-track">
+      <div id="oxygen-fill" class="oxygen-fill" style="width:100%"></div>
+    </div>
+    <span id="oxygen-pct" class="oxygen-pct">100%</span>
+  </div>
+
+  <!-- GTA-Style Top-Right Wanted Stars (1–3 Flashing Stars) -->
+  <div id="wanted-hud" class="wanted-hud" aria-live="polite" aria-label="Wanted Level">
+    <div id="wanted-stars" class="wanted-stars">
+      <span class="wanted-star" data-star="1">★</span>
+      <span class="wanted-star" data-star="2">★</span>
+      <span class="wanted-star" data-star="3">★</span>
+    </div>
+    <div id="wanted-status" class="wanted-status">EVADING 15s</div>
+  </div>
+
+  <!-- Full-Screen GTA-Style BUSTED Overlay -->
+  <div id="busted-overlay" class="busted-overlay" aria-live="assertive">
+    <div class="busted-stamp">BUSTED</div>
+    <div class="busted-sub">Arrested by Gujarat Police • Respawning on Vyara NH-53…</div>
+  </div>
+
+  <!-- Celebratory Stunt Jump / Escaped Popup -->
+  <div id="stunt-popup" class="stunt-popup" aria-live="polite">
+    <div id="stunt-title" class="stunt-title">STUNT JUMP!</div>
+    <div id="stunt-sub" class="stunt-sub">+1.2s Air Time • +26% NOS</div>
+  </div>
+
+  <!-- Minimalist Speedometer + Tachometer + Condition & Nitro (NOS) Bars -->
+  <div class="speedo-cluster" aria-label="Speedometer">
+    <div class="speedo-dial">
+      <svg class="speedo-svg" viewBox="0 0 100 100">
+        <circle class="speedo-track" cx="50" cy="50" r="42" />
+        <circle id="hud-rpm-arc" class="speedo-arc" cx="50" cy="50" r="42" />
+      </svg>
+      <div id="hud-speed" class="speedo-value">0</div>
+      <div id="hud-speed-unit" class="speedo-unit">KM/H</div>
+    </div>
+    <div class="speedo-meta">
+      <div id="hud-gear" class="gear-badge">N</div>
+      <div id="hud-car-name" class="car-label">Ferrari 458 Rally</div>
+      <div class="health-bar" title="Car Condition">
+        <div id="hud-health-fill" class="health-fill" style="width:100%"></div>
+      </div>
+      <div class="nos-wrap" title="Nitro Boost (Shift)">
+        <span class="nos-tag">NOS</span>
+        <div class="nos-bar">
+          <div id="hud-nos-fill" class="nos-fill" style="width:100%"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Subtle Desktop Key Hints -->
+  <div class="desktop-hint">
+    <span><kbd>WASD</kbd> Drive/Walk</span>
+    <span><kbd>Shift</kbd> NOS</span>
+    <span><kbd>M</kbd> Map</span>
+    <span><kbd>F</kbd> Exit/Enter</span>
+    <span><kbd>Space</kbd> Drift/Jump</span>
+    <span><kbd>H</kbd> Horn</span>
+    <span><kbd>C</kbd> Cam</span>
+  </div>
+
+  <!-- Mobile-First Touch Controls -->
+  <div class="touch-controls">
+    <div class="touch-group">
+      <button id="btn-left" class="t-btn t-steer" type="button" aria-label="Steer Left">◀</button>
+      <button id="btn-right" class="t-btn t-steer" type="button" aria-label="Steer Right">▶</button>
+    </div>
+
+    <div class="touch-group touch-col">
+      <div class="touch-row">
+        <button id="btn-touch-exit" class="t-btn t-aux t-exit" type="button" aria-label="Exit or Enter Car">EXIT</button>
+        <button id="btn-horn" class="t-btn t-aux" type="button" aria-label="Horn">HORN</button>
+        <button id="btn-nos" class="t-btn t-aux t-nos" type="button" aria-label="Nitro Boost">NOS</button>
+        <button id="btn-handbrake" class="t-btn t-aux t-drift" type="button" aria-label="Handbrake Drift">DRIFT</button>
+      </div>
+      <div class="touch-row">
+        <button id="btn-brake" class="t-btn t-brake" type="button" aria-label="Brake or Reverse">BRK</button>
+        <button id="btn-gas" class="t-btn t-gas" type="button" aria-label="Accelerate">GAS</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive Mini-India Map & Where to Go Modal -->
+  <div id="map-modal" class="car-modal" role="dialog" aria-modal="true" aria-label="Mini-India Navigation Map">
+    <div class="car-modal-panel map-modal-panel">
+      <div class="car-modal-head">
+        <div>
+          <div class="car-modal-title">Vyara, Gujarat Map — GPS Navigation</div>
+          <div class="car-modal-sub">Tap any landmark or tap anywhere on the map to drop a custom GPS pin</div>
+        </div>
+        <button id="btn-close-map" class="modal-close" type="button" aria-label="Close">×</button>
+      </div>
+      <div class="map-layout">
+        <div class="fullmap-box">
+          <canvas id="fullmap-canvas" width="440" height="440"></canvas>
+        </div>
+        <div id="map-dest-list" class="map-dest-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Car Spawner Modal -->
+  <div id="car-modal" class="car-modal" role="dialog" aria-modal="true" aria-label="Switch Car">
+    <div class="car-modal-panel">
+      <div class="car-modal-head">
+        <div>
+          <div class="car-modal-title">Live Car Spawner</div>
+          <div class="car-modal-sub">Spawn and switch vehicles anywhere on the map</div>
+        </div>
+        <button id="btn-close-modal" class="modal-close" type="button" aria-label="Close">×</button>
+      </div>
+      <div id="car-list" class="car-list"></div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
