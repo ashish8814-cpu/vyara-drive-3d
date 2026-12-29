@@ -831,7 +831,7 @@ export class TrafficManager {
     }
   }
 
-  update(dt, nightFactor, playerCar, playerOnFoot, hornActive, onCollision, parkedPersonalPos = null, onHorn = null, railwaySystem = null) {
+  update(dt, nightFactor, playerCar, playerOnFoot, hornActive, onCollision, parkedPersonalPos = null, onHorn = null, railwaySystem = null, npcPhysics = null) {
     this.headMat.emissiveIntensity = 0.4 + nightFactor * 2.5;
     this.tailMat.emissiveIntensity = 0.4 + nightFactor * 1.9;
 
@@ -900,6 +900,20 @@ export class TrafficManager {
       // Stop AI traffic smoothly behind closed railway level crossing (phatak) gates!
       if (railwaySystem?.isBlockedByPhatak?.(v.x, v.z, fwdXNow, fwdZNow)) {
         targetSpeed = 0;
+      }
+
+      // AI Traffic yields politely to pedestrians crossing/standing in lane (~2.5m gap + gentle honk!)
+      if (npcPhysics && targetSpeed > 0) {
+        const halfW = (v.type === 'truck' || v.type === 'bus') ? 1.4 : 1.05;
+        const humDist = npcPhysics.getBlockingHumanAhead(v.x, v.z, v.y, fwdXNow, fwdZNow, halfW, 14.0);
+        if (humDist !== null) {
+          if (humDist <= 5.5) {
+            targetSpeed = 0;
+            if (humDist <= 4.8 && v.hornCooldown <= 0) shouldHonk = true;
+          } else {
+            targetSpeed = Math.min(targetSpeed, (humDist - 3.5) * 1.15);
+          }
+        }
       }
 
       // Live Commuter Bus 6-second Bus Stop dwell & animated front boarding door ("Bus Ma Utre")!

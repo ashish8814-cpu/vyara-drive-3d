@@ -667,6 +667,14 @@ export class LivingHumansManager {
       const hideMesh = c.lifeState === 'RIDING_BUS' || c.lifeState === 'RIDING_METRO' || c.lifeState === 'AT_HOME';
       c.npc.group.visible = near && !hideMesh;
 
+      const pe = c.npc._physEntry;
+      if (pe && pe.reactState !== 'normal') {
+        if (near && pe.reactState === 'dodge') {
+          applySimpleWalkPose(c.npc, dt, 3.6);
+        }
+        continue;
+      }
+
       if (c.lifeState === 'AT_HOME') {
         c.stateTimer -= dt;
         if (c.stateTimer <= 0) {

@@ -367,10 +367,21 @@ export class NpcCrowdManager {
       const npcs = zone.npcs;
       for (let i = 0; i < npcs.length; i++) {
         const n = npcs[i];
+        const pe = n._physEntry;
+        if (pe && pe.reactState !== 'normal') {
+          if (pe.reactState === 'dodge') {
+            if (n.usingMixer && n.idleAction) { n.idleAction.enabled = false; n.usingMixer = false; }
+            applyWalkBonePose(n, dt, 3.8, true);
+          } else if (n.usingMixer && n.idleAction) {
+            n.idleAction.enabled = false;
+            n.usingMixer = false;
+          }
+          continue;
+        }
         n.dodging = false;
 
-        // Vehicle avoidance: smoothly step/jog sideways if driven car/truck/bus comes within ~5.5m
-        if (carActive && carPos) {
+        // Legacy light dodge kept as fallback if NpcPhysicsManager hasn't bound yet
+        if (!pe && carActive && carPos) {
           const dx = n.x - carPos.x;
           const dz = n.z - carPos.z;
           const d = Math.hypot(dx, dz);

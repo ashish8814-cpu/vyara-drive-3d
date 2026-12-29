@@ -19,6 +19,7 @@ import { createFloatingGpsArrow, getGpsSteerTarget } from './gps.js';
 import { saveManager } from './saveManager.js';
 import { getGarageItem, makeItemKey } from './garageConfig.js';
 import { LivingHumansManager } from './livingHumans.js';
+import { NpcPhysicsManager } from './npcPhysics.js';
 
 const CAMERA_MODES = ['Chase', 'Hood', 'Orbit'];
 const TIME_MODES = ['day', 'sunset', 'night', 'auto'];
@@ -64,6 +65,8 @@ class BharatDriveGame {
         this.hud?.showBanner(`+₹ ${amount} SHIFT DROP!`, reason || 'Workers delivered to GIDC!', 'is-mission-pass', 2600);
       },
     });
+    this.npcPhysics = new NpcPhysicsManager(this.scene);
+    this.npcPhysics.registerProceduralList(this.world.npcs);
     this.police = new PoliceSystem(this.scene);
     this.police.setEventCallback((evt) => {
       if (evt.type === 'wanted') {
@@ -1096,13 +1099,14 @@ class BharatDriveGame {
     const cw = this.world?.collisionWorld;
     if (!cw) return;
     const next = cw.setDebugEnabled(!cw.debugEnabled, this.scene);
+    this.npcPhysics?.updateDebugWireframes(next);
     const lbl = document.getElementById('btn-debug-colliders-text');
     if (lbl) lbl.textContent = `Debug Colliders: ${next ? 'ON' : 'OFF'}`;
     this.hud.showBanner(
       next ? 'DEBUG COLLIDERS: ON' : 'DEBUG COLLIDERS: OFF',
-      next ? 'Red: Walls • Yellow: Railings • Orange: Rocks • Cyan: Pillars' : 'Wireframe outlines hidden',
+      next ? 'Red: Walls • Yellow: Railings • Orange: Rocks • Magenta: Humans' : 'Wireframe outlines hidden',
       next ? 'is-escaped' : '',
-      2000
+      2200
     );
   }
 
@@ -1389,6 +1393,8 @@ class BharatDriveGame {
     const isBusted = !!this.police?.bustedActive;
     const lockDrive = isBusted || this.inGarage;
     const activeInput = lockDrive ? { gas: false, brake: false, left: false, right: false, handbrake: true, horn: false, sprint: false, jump: false } : this.input.state;
+    let prevCarX = this.physics.x;
+    let prevCarZ = this.physics.z;
     if (this.player.active) {
       // Keep parked active vehicle settled on handbrake
       this.physics.update(dt, { gas: false, brake: false, left: false, right: false, handbrake: true }, rainFactor, this.world.collisionWorld);
@@ -1409,12 +1415,12 @@ class BharatDriveGame {
       }
       this.updateNearbyEnterTarget();
     } else {
-      const prevX = this.physics.x;
-      const prevZ = this.physics.z;
+      prevCarX = this.physics.x;
+      prevCarZ = this.physics.z;
       this.physics.update(dt, activeInput, rainFactor, this.world.collisionWorld);
       this.enforceGhatGuardrails();
       this.enforceBridgeGuardrails();
-      this.enforceWorldColliders(prevX, prevZ);
+      this.enforceWorldColliders(prevCarX, prevCarZ);
       this.enforceTrainCollisions();
 
       // Deep-water engine stall & safe road respawn
@@ -1448,7 +1454,7 @@ class BharatDriveGame {
       }
     }
 
-    // Authentic NH-53 Indian Traffic AI (smart overtaking, honking, phatak stopping & solid collisions!)
+    // Authentic NH-53 Indian Traffic AI (smart overtaking, honking, phatak stopping & pedestrian yielding!)
     this.traffic.update(
       dt,
       this.world.nightFactor,
@@ -1458,8 +1464,32 @@ class BharatDriveGame {
       (hit) => this.applyCrashDamage(hit, true),
       this.personalCarPos,
       (type, dist) => this.sound.playTrafficHorn(type, dist),
-      this.world.railwaySystem
+      this.world.railwaySystem,
+      this.npcPhysics
     );
+
+    // Unified dynamic human NPC collisions, horn/approach dodge, knock-back/recover, on-foot spacing & magenta debug outlines!
+    if (this.npcPhysics) {
+      this.npcPhysics.syncCrowd(this.world.npcCrowd);
+      this.npcPhysics.syncLivingHumans(this.livingHumans);
+      const focusNpc = this.player.active ? this.player : this.physics;
+      this.npcPhysics.update({
+        dt,
+        focusPos: focusNpc,
+        playerCar: this.physics,
+        prevCarX,
+        prevCarZ,
+        playerOnFoot: this.player,
+        hornActive: !!activeInput.horn,
+        traffic: this.traffic,
+        collisionWorld: this.world.collisionWorld,
+        sound: this.sound,
+        onSafeToast: (title, sub) => {
+          this.hud?.showBanner(title, sub, '', 1800);
+          this.cameraShake = Math.min(0.22, this.cameraShake + 0.08);
+        },
+      });
+    }
 
     // GTA 5-Style Indian Police Jeep Pursuit AI (1–3 Stars, 15s Escape, 4s Pinned Busted!)
     const policeTarget = this.player.active ? this.player : this.physics;
