@@ -554,39 +554,79 @@ export class TrafficManager {
     this.spawnTraffic();
   }
 
-  sampleLoop(s) {
-    const L = this.totalLength;
+  buildCustomRoute(ctrlPts) {
+    const cum = [0];
+    let total = 0;
+    for (let i = 0; i < ctrlPts.length; i++) {
+      const a = ctrlPts[i];
+      const b = ctrlPts[(i + 1) % ctrlPts.length];
+      total += Math.hypot(b.x - a.x, b.z - a.z);
+      if (i < ctrlPts.length - 1) cum.push(total);
+    }
+    return { loop: ctrlPts, cumulative: cum, totalLength: total };
+  }
+
+  sampleLoop(s, route = null) {
+    const loop = route ? route.loop : this.loop;
+    const cum = route ? route.cumulative : this.cumulative;
+    const L = (route ? route.totalLength : this.totalLength) || 1;
     s = ((s % L) + L) % L;
     let lo = 0;
-    let hi = this.cumulative.length - 1;
+    let hi = cum.length - 1;
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1;
-      if (this.cumulative[mid] <= s) lo = mid;
+      if (cum[mid] <= s) lo = mid;
       else hi = mid - 1;
     }
     const i = lo;
-    const p = this.loop[i];
-    const next = this.loop[(i + 1) % this.loop.length];
-    const segStart = this.cumulative[i];
+    const p = loop[i];
+    const next = loop[(i + 1) % loop.length];
+    const segStart = cum[i];
     const segLen = Math.hypot(next.x - p.x, next.z - p.z) || 1;
     const t = (s - segStart) / segLen;
 
     const tx = (next.x - p.x) / segLen;
     const tz = (next.z - p.z) / segLen;
-    const rx = -tz;
-    const rz = tx;
     return {
       x: p.x + (next.x - p.x) * t,
       z: p.z + (next.z - p.z) * t,
       tx,
       tz,
-      rx,
-      rz,
+      rx: -tz,
+      rz: tx,
     };
   }
 
   spawnTraffic() {
-    // Capped at 12 active Indian AI vehicles (6 per direction) for silky 60 FPS mobile performance!
+    // Connected Vyara City Roundabout (Chowk) + Station + ROB Flyover loop (cars & autos only!)
+    const cityRoute = this.buildCustomRoute([
+      { x: 42, z: 92 },   // Signal #2
+      { x: 42, z: 59 },   // Enter Central Chowk Roundabout
+      { x: 52, z: 48 },   // Circle island!
+      { x: 92, z: 48 },   // Signal #3 (Station Square)
+      { x: 92, z: 104 },
+      { x: 64, z: 118 },  // ROB Flyover West ramp
+      { x: 111.4, z: 118 }, // ROB Flyover apex over Railway!
+      { x: 158, z: 118 }, // East ramp
+      { x: 154, z: 104 }, // Return via ground Service Road!
+      { x: 92, z: 104 },
+      { x: 92, z: 92 },
+      { x: 42, z: 92 },
+    ]);
+    // Village–City River Bridge (Nadi Pul Gam) paved loop (auto-rickshaw only — never heavy trucks/buses!)
+    const gamRoute = this.buildCustomRoute([
+      { x: 168, z: 140 },
+      { x: 198, z: 168 }, // Crosses Nadi Pul (Gam–City River Bridge!)
+      { x: 236, z: 194 }, // Central village square
+      { x: 244, z: 184 },
+      { x: 254, z: 194 },
+      { x: 250, z: 208 },
+      { x: 236, z: 208 },
+      { x: 218, z: 186 },
+      { x: 198, z: 168 },
+    ]);
+
+    // Capped at 15 active Indian AI vehicles (12 NH-53 + 2 City/ROB/Chowk + 1 Gam/Nadi Pul) for silky 60 FPS mobile!
     const roster = [
       // Counter-clockwise lane (same direction as player spawn!)
       { type: 'auto', dir: 1, frac: 0.08, speed: 10.5, plate: 'GJ 26 AU 4821' },
@@ -602,6 +642,10 @@ export class TrafficManager {
       { type: 'car', dir: -1, frac: 0.57, speed: 17.0, color: 0x2563eb, plate: 'GJ 26 AQ 8190' },
       { type: 'truck', dir: -1, frac: 0.74, speed: 12.0, side: '#7c2d12', rear: '#1e3a8a', plate: 'GJ 01 TR 5540' },
       { type: 'taxi', dir: -1, frac: 0.89, speed: 15.4, color: 0xfef9c3, plate: 'GJ 01 TX 1122' },
+      // City Grid + Chowk Roundabout + ROB Flyover + Village–City River Bridge (Nadi Pul)!
+      { type: 'auto', dir: 1, frac: 0.15, speed: 8.6, plate: 'GJ 26 CT 1104', customRoute: cityRoute, laneOff: 0 },
+      { type: 'car', dir: 1, frac: 0.58, speed: 10.2, color: 0xfbbf24, plate: 'GJ 26 CT 7721', customRoute: cityRoute, laneOff: 0 },
+      { type: 'auto', dir: 1, frac: 0.25, speed: 7.4, plate: 'GJ 26 GM 0412', customRoute: gamRoute, laneOff: 0 },
     ];
 
     const displayNames = {
@@ -620,6 +664,9 @@ export class TrafficManager {
       else if (spec.type === 'taxi') built = makeCityCarMesh(this.headMat, this.tailMat, spec.color, spec.plate, true);
       else built = makeCityCarMesh(this.headMat, this.tailMat, spec.color, spec.plate, false);
 
+      const routeLen = spec.customRoute ? spec.customRoute.totalLength : this.totalLength;
+      const laneOff = spec.laneOff !== undefined ? spec.laneOff : (spec.dir > 0 ? -4.9 : 4.9);
+
       this.scene.add(built.mesh);
       this.vehicles.push({
         ...built,
@@ -629,11 +676,12 @@ export class TrafficManager {
         spec: TRAFFIC_VEHICLE_SPECS[spec.type] || TRAFFIC_VEHICLE_SPECS.car,
         mode: 'ai', // 'ai' | 'parked' | 'player'
         dir: spec.dir,
-        s: spec.frac * this.totalLength,
+        customRoute: spec.customRoute || null,
+        s: spec.frac * routeLen,
         baseSpeed: spec.speed,
         speed: spec.speed,
-        baseLaneOffset: spec.dir > 0 ? -4.9 : 4.9,
-        laneOffset: spec.dir > 0 ? -4.9 : 4.9,
+        baseLaneOffset: laneOff,
+        laneOffset: laneOff,
         yieldTimer: 0,
         x: 0,
         y: 0,
@@ -802,7 +850,9 @@ export class TrafficManager {
 
       v.hornCooldown = Math.max(0, (v.hornCooldown || 0) - dt);
       v.overtakeHold = Math.max(0, (v.overtakeHold || 0) - dt);
-      const sampleNow = this.sampleLoop(v.s);
+      const vRoute = v.customRoute;
+      const vL = vRoute ? vRoute.totalLength : L;
+      const sampleNow = this.sampleLoop(v.s, vRoute);
       const fwdXNow = sampleNow.tx * v.dir;
       const fwdZNow = sampleNow.tz * v.dir;
       const rightXNow = -fwdZNow;
@@ -816,6 +866,30 @@ export class TrafficManager {
       // Stop AI traffic smoothly behind closed railway level crossing (phatak) gates!
       if (railwaySystem?.isBlockedByPhatak?.(v.x, v.z, fwdXNow, fwdZNow)) {
         targetSpeed = 0;
+      }
+
+      // Slow politely near Central Chowk Roundabout & sharp corners!
+      if (Math.hypot(v.x - 42, v.z - 48) < 22) {
+        targetSpeed = Math.min(targetSpeed, 8.2);
+      }
+
+      // Stop politely for cycling red traffic signals on city cross-streets!
+      if (this.citySignals && this.citySignals.length > 0) {
+        for (let s = 0; s < this.citySignals.length; s++) {
+          const sig = this.citySignals[s];
+          const dx = sig.x - v.x;
+          const dz = sig.z - v.z;
+          const d = Math.hypot(dx, dz);
+          if (d > 4 && d < 20) {
+            const ahead = dx * fwdXNow + dz * fwdZNow;
+            if (ahead > 4 && ahead < 18) {
+              const isNS = Math.abs(fwdZNow) >= Math.abs(fwdXNow);
+              const light = isNS ? sig.nsState : sig.ewState;
+              if (light === 'red') targetSpeed = 0;
+              else if (light === 'amber') targetSpeed = Math.min(targetSpeed, 5.0);
+            }
+          }
+        }
       }
 
       // Helper: pick clear overtaking side (+1 or -1 in road rx frame) away from obstacle
@@ -835,9 +909,9 @@ export class TrafficManager {
         const oSide = odx * rightXNow + odz * rightZNow;
 
         if (other.mode === 'ai') {
-          if (other.dir !== v.dir) continue;
+          if (other.dir !== v.dir || other.customRoute !== v.customRoute) continue;
           let ahead = (other.s - v.s) * v.dir;
-          ahead = ((ahead % L) + L) % L;
+          ahead = ((ahead % vL) + vL) % vL;
           const minGap = (v.length + other.length) * 0.5 + 11;
           if (ahead > 0 && ahead < minGap && Math.abs(other.laneOffset - v.laneOffset) < 2.9) {
             if (other.speed < v.baseSpeed * 0.72 && ahead < lookAhead) {
@@ -947,9 +1021,9 @@ export class TrafficManager {
 
       const accelRate = targetSpeed < v.speed ? 6.0 : 2.8;
       v.speed += (targetSpeed - v.speed) * Math.min(1, dt * accelRate);
-      v.s = (v.s + v.dir * v.speed * dt + L) % L;
+      v.s = (v.s + v.dir * v.speed * dt + vL) % vL;
 
-      const sample = this.sampleLoop(v.s);
+      const sample = this.sampleLoop(v.s, vRoute);
       v.x = sample.x + sample.rx * v.laneOffset;
       v.z = sample.z + sample.rz * v.laneOffset;
 

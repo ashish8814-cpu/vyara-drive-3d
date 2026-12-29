@@ -916,4 +916,24 @@ export class SoundEngine {
       o.stop(t + 0.38);
     });
   }
+
+  // Gentle Metro electric hum pulse when gliding overhead near player
+  playMetroHum(dist = 30, speedRatio = 0.7) {
+    if (!this.initialized || !this.ctx || this.muted || this.ctx.state !== 'running') return;
+    if (dist > 85 || speedRatio < 0.12) return;
+    const now = this.ctx.currentTime;
+    const vol = Math.min(0.065, Math.max(0.008, (1 - dist / 85) * 0.06 * speedRatio));
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(118 + speedRatio * 145, now);
+    o.frequency.linearRampToValueAtTime(124 + speedRatio * 155, now + 0.45);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(vol, now + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+    o.connect(g);
+    g.connect(this.bus);
+    o.start(now);
+    o.stop(now + 0.58);
+  }
 }

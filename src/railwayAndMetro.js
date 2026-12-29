@@ -822,42 +822,108 @@ export class RailwayAndMetroSystem {
   }
 
   buildMetroTrain() {
-    const silverMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.28, metalness: 0.65 });
-    const cyanMat = new THREE.MeshStandardMaterial({ color: 0x06b6d4, roughness: 0.32, emissive: 0x0891b2, emissiveIntensity: 0.22 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25 });
+    // Build true closed THREE.CatmullRomCurve3 from smooth elevated viaduct points!
+    this.metroCurve = new THREE.CatmullRomCurve3(
+      this.metroPoints.map((p) => new THREE.Vector3(p.x, p.y, p.z)),
+      true,
+      'catmullrom',
+      0.5
+    );
+    this.metroCurveLen = this.metroCurve.getLength();
+    this._metroPos = new THREE.Vector3();
+    this._metroTan = new THREE.Vector3();
+    this.metroHumTimer = 0;
+
+    // Resync station arc-lengths to exact CatmullRomCurve3 parameter so doors align flush with platforms!
+    const tmpP = new THREE.Vector3();
+    METRO_STATIONS.forEach((ms) => {
+      let bestU = 0;
+      let bestD = Infinity;
+      const samples = 240;
+      for (let k = 0; k < samples; k++) {
+        const u = k / samples;
+        this.metroCurve.getPointAt(u, tmpP);
+        const d = Math.hypot(tmpP.x - ms.trackX, tmpP.z - ms.trackZ);
+        if (d < bestD) { bestD = d; bestU = u; }
+      }
+      ms.s = bestU * this.metroCurveLen;
+    });
+    // Start Metro gliding smoothly right toward NH-53 Plaza Metro (visible near player spawn!)
+    this.metroState.s = (METRO_STATIONS[0].s - 65 + this.metroCurveLen) % this.metroCurveLen;
+    this.metroState.speed = 18;
+    this.metroState.dwellTimer = 0;
+    this.metroState.haltedStation = null;
+
+    const silverMat = new THREE.MeshStandardMaterial({ color: 0xecf2f8, roughness: 0.22, metalness: 0.78 });
+    const cyanMat = new THREE.MeshStandardMaterial({ color: 0x06b6d4, roughness: 0.28, emissive: 0x0891b2, emissiveIntensity: 0.26 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.28 });
+    const doorMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.26, metalness: 0.65 });
+    const bellowsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.92 });
     const winGlass = new THREE.MeshStandardMaterial({
       color: 0xbae6fd,
       emissive: 0xe0f2fe,
-      emissiveIntensity: 0.42,
+      emissiveIntensity: 0.5,
       transparent: true,
-      opacity: 0.46,
+      opacity: 0.44,
       roughness: 0.12,
-      metalness: 0.6,
+      metalness: 0.55,
     });
-    this.nightMaterials.push({ mat: winGlass, day: 0.2, night: 1.35 });
+    this.nightMaterials.push({ mat: winGlass, day: 0.26, night: 1.4 });
+    const headBeamMat = new THREE.MeshBasicMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.16,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
 
-    // 4-car sleek articulated Metro Train!
-    const offsets = [0, 9.8, 19.6, 29.4];
+    // 4-car sleek articulated Metro Train (each coach follows CatmullRomCurve3 independently!)
+    const offsets = [0, 9.9, 19.8, 29.7];
     offsets.forEach((off, idx) => {
       const car = new THREE.Group();
       const isFront = idx === 0;
-      const body = new THREE.Mesh(new THREE.BoxGeometry(2.75, 2.7, 9.2), silverMat);
-      body.position.y = 1.65;
-      body.castShadow = true;
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.46, 9.24), cyanMat);
+      const isRear = idx === offsets.length - 1;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.78, 2.72, 9.15), silverMat);
+      body.position.y = 1.66;
+      body.castShadow = false;
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.82, 0.46, 9.18), cyanMat);
       stripe.position.y = 1.15;
-      car.add(body, stripe);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.22, 8.9), darkMat);
+      roof.position.y = 3.08;
+      car.add(body, stripe, roof);
 
-      // Semi-transparent side windows revealing seated passengers!
-      [-1.39, 1.39].forEach((wx) => {
-        const win = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.92, 7.6), winGlass);
-        win.position.set(wx, 2.02, 0);
+      // Rubber articulated gangway bellows joining coaches
+      if (!isRear) {
+        const bellows = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.3, 0.8), bellowsMat);
+        bellows.position.set(0, 1.65, -4.92);
+        car.add(bellows);
+      }
+
+      // Semi-transparent glowing side windows revealing seated passengers
+      [-1.4, 1.4].forEach((wx) => {
+        const win = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.92, 7.6), winGlass);
+        win.position.set(wx, 2.04, 0);
         car.add(win);
       });
+
+      // Sliding platform-side doors (both sides animate smoothly open during 7s station halt!)
+      const doors = [];
+      [-1.41, 1.41].forEach((wx) => {
+        [-1.8, 1.8].forEach((dz) => {
+          const dLeft = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.9, 0.62), doorMat);
+          dLeft.position.set(wx, 1.5, dz - 0.31);
+          const dRight = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.9, 0.62), doorMat);
+          dRight.position.set(wx, 1.5, dz + 0.31);
+          car.add(dLeft, dRight);
+          doors.push({ dLeft, dRight, baseZ: dz, side: Math.sign(wx) });
+        });
+      });
+
       // Seated silhouettes visible inside Metro cars
       const riderMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
       for (let rz = -2.6; rz <= 2.6; rz += 2.6) {
-        [-0.75, 0.75].forEach((rx) => {
+        [-0.76, 0.76].forEach((rx) => {
           const h = new THREE.Mesh(new THREE.SphereGeometry(0.15, 6, 6), riderMat);
           h.position.set(rx, 2.04, rz);
           const t = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.48, 0.34), riderMat);
@@ -866,20 +932,35 @@ export class RailwayAndMetroSystem {
         });
       }
 
-      if (isFront) {
-        const led = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.32, 0.08), new THREE.MeshBasicMaterial({ color: 0x22d3ee }));
-        led.position.set(0, 2.65, 4.62);
+      // Front & Rear Destination LEDs + Headlight / Beam Cone
+      if (isFront || isRear) {
+        const zFace = isFront ? 4.6 : -4.6;
+        const led = new THREE.Mesh(
+          new THREE.BoxGeometry(1.75, 0.34, 0.08),
+          new THREE.MeshBasicMaterial({ color: isFront ? 0x22d3ee : 0xf43f5e })
+        );
+        led.position.set(0, 2.66, zFace);
         const noseGlass = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.05, 0.08), darkMat);
-        noseGlass.position.set(0, 1.95, 4.62);
-        const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.2, 0.08), new THREE.MeshBasicMaterial({ color: 0xfefce8 }));
-        lamp.position.set(0, 0.95, 4.63);
+        noseGlass.position.set(0, 1.95, zFace);
+        const lamp = new THREE.Mesh(
+          new THREE.BoxGeometry(0.95, 0.22, 0.08),
+          new THREE.MeshBasicMaterial({ color: isFront ? 0xfefce8 : 0xef4444 })
+        );
+        lamp.position.set(0, 0.96, zFace + (isFront ? 0.02 : -0.02));
         car.add(led, noseGlass, lamp);
+
+        if (isFront) {
+          const cone = new THREE.Mesh(new THREE.ConeGeometry(2.2, 16, 10, 1, true).rotateX(Math.PI * 0.5), headBeamMat);
+          cone.position.set(0, 0.96, 12.6);
+          car.add(cone);
+        }
       }
 
       this.scene.add(car);
-      this.metroState.cars.push({ mesh: car, offset: off, isFront });
+      this.metroState.cars.push({ mesh: car, offset: off, isFront, isRear, doors });
       this.metroState.carAnchors.push({ x: 0, y: 0, z: 0, yaw: 0, isFront });
     });
+    this.metroState.doorOpenAmt = 0;
   }
 
   stepLineVehicle(st, totalLen, stations, dt, focusPos, onHorn) {
@@ -923,7 +1004,7 @@ export class RailwayAndMetroSystem {
         st.hornFiredForStop = false;
         return;
       }
-      targetSpeed = Math.max(2.6, Math.sqrt(Math.max(0, nextDist)) * 2.55);
+      targetSpeed = Math.max(2.8, Math.sqrt(Math.max(0, nextDist)) * 2.55);
     }
     const accel = targetSpeed < st.speed ? 6.8 : 4.2;
     st.speed += (targetSpeed - st.speed) * Math.min(1, dt * accel * 0.35);
@@ -946,7 +1027,7 @@ export class RailwayAndMetroSystem {
       const samp = sampleClosedSplineAtS(RAIL_LOOP, RAIL_TABLE.cum, RAIL_TABLE.total, cs);
       const y = getRailHeightAt(samp.x, samp.z) + 0.14;
       c.mesh.position.set(samp.x, y, samp.z);
-      c.mesh.rotation.y = samp.yaw;
+      c.mesh.rotation.y = Number.isFinite(samp.yaw) ? samp.yaw : 0;
       st.carAnchors[i] = { x: samp.x, y, z: samp.z, yaw: samp.yaw, isLoco: c.isLoco };
       if (i === 0) {
         st.x = samp.x;
@@ -957,49 +1038,87 @@ export class RailwayAndMetroSystem {
     }
   }
 
-  syncMetroMeshes() {
+  syncMetroMeshes(dt = 0) {
     const st = this.metroState;
+    const L = this.metroCurveLen || METRO_TABLE.total || 1;
+    // Animate sliding platform-side doors smoothly when halted at an elevated station!
+    const targetOpen = (st.haltedStation && st.dwellTimer > 0.8 && st.dwellTimer < (st.haltedStation.dwellSec - 0.4)) ? 0.56 : 0.0;
+    st.doorOpenAmt = (st.doorOpenAmt || 0) + (targetOpen - (st.doorOpenAmt || 0)) * Math.min(1, Math.max(0.08, dt * 4.5));
+    const platSide = st.haltedStation?.side ?? 1;
+
     for (let i = 0; i < st.cars.length; i++) {
       const c = st.cars[i];
-      const cs = (st.s - c.offset + METRO_TABLE.total) % METRO_TABLE.total;
-      const samp = sampleClosedSplineAtS(this.metroPoints, METRO_TABLE.cum, METRO_TABLE.total, cs);
-      const y = samp.y + 0.14;
-      c.mesh.position.set(samp.x, y, samp.z);
-      c.mesh.rotation.y = samp.yaw;
-      st.carAnchors[i] = { x: samp.x, y, z: samp.z, yaw: samp.yaw, isFront: c.isFront };
-      if (i === 0) {
-        st.x = samp.x;
-        st.y = y;
-        st.z = samp.z;
-        st.yaw = samp.yaw;
+      const cs = ((st.s - c.offset) % L + L) % L;
+      const u = Math.max(0, Math.min(1, cs / L));
+
+      if (this.metroCurve) {
+        this.metroCurve.getPointAt(u, this._metroPos);
+        this.metroCurve.getTangentAt(u, this._metroTan);
+        const hx = this._metroTan.x;
+        const hz = this._metroTan.z;
+        // Flat horizontal tangent prevents flipping, twisting, or NaN orientation!
+        const yaw = (Math.hypot(hx, hz) > 1e-4 && Number.isFinite(hx) && Number.isFinite(hz))
+          ? Math.atan2(hx, hz)
+          : 0;
+        const y = Number.isFinite(this._metroPos.y) ? this._metroPos.y + 0.14 : 10.0;
+        c.mesh.position.set(this._metroPos.x, y, this._metroPos.z);
+        c.mesh.rotation.set(0, yaw, 0);
+        st.carAnchors[i] = { x: this._metroPos.x, y, z: this._metroPos.z, yaw, isFront: c.isFront };
+        if (i === 0) {
+          st.x = this._metroPos.x;
+          st.y = y;
+          st.z = this._metroPos.z;
+          st.yaw = yaw;
+        }
+      }
+
+      // Slide doors smoothly on platform side
+      if (c.doors) {
+        for (let d = 0; d < c.doors.length; d++) {
+          const dr = c.doors[d];
+          const slide = dr.side === platSide ? st.doorOpenAmt : 0;
+          dr.dLeft.position.z = dr.baseZ - 0.31 - slide;
+          dr.dRight.position.z = dr.baseZ + 0.31 + slide;
+        }
       }
     }
   }
 
   update(dt, focusPos, soundEngine) {
-    this.chimeCooldown = Math.max(0, this.chimeCooldown - dt);
+    const safeDt = Math.min(0.05, Math.max(0.001, Number.isFinite(dt) ? dt : 0.016));
+    this.chimeCooldown = Math.max(0, this.chimeCooldown - safeDt);
+    this.metroHumTimer = Math.max(0, (this.metroHumTimer || 0) - safeDt);
 
     // 1. Update Ground Express Train & Station Halts
     this.stepLineVehicle(
       this.trainState,
       RAIL_TABLE.total,
       RAILWAY_STATIONS,
-      dt,
+      safeDt,
       focusPos,
       (dist) => soundEngine?.playTrainHorn?.(dist)
     );
     this.syncTrainMeshes();
 
-    // 2. Update Elevated Metro Train & Station Halts
+    // 2. Update Elevated Metro Train & Station Halts (always running from frame 1!)
     this.stepLineVehicle(
       this.metroState,
-      METRO_TABLE.total,
+      this.metroCurveLen || METRO_TABLE.total,
       METRO_STATIONS,
-      dt,
+      safeDt,
       focusPos,
       (dist) => soundEngine?.playMetroChime?.(dist)
     );
-    this.syncMetroMeshes();
+    this.syncMetroMeshes(safeDt);
+
+    // Subtle electric drive hum when elevated Metro glides near the player
+    if (this.metroState.speed > 1.5 && this.metroHumTimer <= 0 && focusPos) {
+      const mDist = Math.hypot(this.metroState.x - focusPos.x, this.metroState.z - focusPos.z);
+      if (mDist < 85) {
+        soundEngine?.playMetroHum?.(mDist, this.metroState.speed / this.metroState.maxSpeed);
+        this.metroHumTimer = 0.55;
+      }
+    }
 
     // 3. Animate Railway Level Crossings (Phataks): close when ANY coach is within 90m!
     const nowFlash = Math.sin(performance.now() * 0.014) >= 0;

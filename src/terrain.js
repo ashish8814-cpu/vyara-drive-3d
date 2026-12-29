@@ -4,7 +4,13 @@ import {
   SMOOTH_TOWN_ROADS,
   TOWN_SPEED_BREAKERS,
   ROAD_BRIDGE_2,
+  CHOWK_ROUNDABOUT,
+  SMOOTH_GAM_CANAL,
   getRailDist,
+  getCanalDist,
+  getRobFlyoverElevation,
+  getNadiPulGamElevation,
+  getChhotuPulElevation,
   distToPolyline,
 } from './transitConfig.js';
 
@@ -223,12 +229,15 @@ export const SMOOTH_GAM_ROAD = buildSmoothPolyline(GAM_ROAD_POINTS, 6);
 export const SMOOTH_BEACH_CONN = buildSmoothPolyline(BEACH_CONN_POINTS, 4);
 export const SMOOTH_BEACH_BLVD = buildSmoothPolyline(BEACH_BLVD_POINTS, 6);
 
-// Winding Indian River (Nadi) flowing gracefully underneath the NH-48 Concrete Bridge (Pull) at (12, 210)
+// Winding Indian River (Nadi) flowing between Peaceful Gam & Vyara City underneath Nadi Pul Gam (198,168), Rail Bridge (54,168), & NH-53 Pull (12,210)!
 export const RIVER_POINTS = [
+  { x: 232, z: 138 },
+  { x: 198, z: 168 },   // passes cleanly beneath Village–City River Bridge (Nadi Pul)!
+  { x: 158, z: 168 },
   { x: 112, z: 168 },
   { x: 64, z: 168 },
   { x: 24, z: 176 },
-  { x: 12, z: 210 },   // passes cleanly beneath NH-48 Bridge (Pull)!
+  { x: 12, z: 210 },    // passes cleanly beneath NH-53 Bridge (Pull)!
   { x: -16, z: 248 },
   { x: -82, z: 266 },
   { x: -165, z: 278 },
@@ -256,11 +265,18 @@ function getNaturalGroundHeight(x, z) {
     h -= (1 - smoothstep(14, 36, pondDist)) * 2.45;
   }
 
-  // Carve winding Nadi (River) channel below water surface (water level = -0.65m)
+  // Carve winding Nadi (River) channel below water surface (water level = -0.68m)
   const riverSample = samplePolyline(SMOOTH_RIVER, x, z);
   if (riverSample.dist < 24) {
     const rBlend = 1 - smoothstep(8.5, 24, riverSample.dist);
     h = h * (1 - rBlend) + (-2.35) * rBlend;
+  }
+
+  // Carve narrow rustic irrigation canal / stream beneath Chhotu Pul (260, 188) in Peaceful Gam
+  const canalDist = getCanalDist(x, z);
+  if (canalDist < 9.5) {
+    const cBlend = 1 - smoothstep(2.6, 9.5, canalDist);
+    h = h * (1 - cBlend) + (-0.95) * cBlend;
   }
 
   // Surrounding Western Ghats mountain ring so player always sees dramatic hills (opened North for Sea Beach bay!)
@@ -403,15 +419,26 @@ export function sampleSurface(x, z, includeRamps = true) {
     }
   }
 
-  // New connected paved town roads (Station Ave, City-Bus Blvd, Kanpura-Fort Link, River Front Rd, Bridge #2 Link)
+  // Central Vyara City Roundabout (Chowk) flat paved pad
+  const cw = CHOWK_ROUNDABOUT;
+  const cwDist = Math.hypot(x - cw.x, z - cw.z);
+  if (cwDist < cw.outerRadius + 10) {
+    const cb = 1 - smoothstep(cw.outerRadius, cw.outerRadius + 10, cwDist);
+    h = h * (1 - cb) + 0.42 * cb;
+    if (cwDist <= cw.outerRadius + 0.6) surface = 'asphalt';
+  }
+
+  // New connected paved town roads (Chowk Avenues, City Grid, Service Lanes, Bypass, Village Web)
   let townRoadDist = Infinity;
   let townHalfW = 4.2;
+  let townRoadKind = 'city';
   for (let i = 0; i < SMOOTH_TOWN_ROADS.length; i++) {
     const tr = SMOOTH_TOWN_ROADS[i];
     const d = distToPolyline(tr.points, x, z, false);
     if (d < townRoadDist) {
       townRoadDist = d;
       townHalfW = tr.halfWidth;
+      townRoadKind = tr.kind || 'city';
     }
   }
   const br2Dist = Math.hypot(x - ROAD_BRIDGE_2.x, z - ROAD_BRIDGE_2.z);
@@ -425,10 +452,31 @@ export function sampleSurface(x, z, includeRamps = true) {
     if (hw.dist > halfWidth + 0.6) {
       h = h * (1 - trBlend) + flatTownY * trBlend;
       if (townRoadDist <= townHalfW + 0.35) {
-        surface = 'asphalt';
+        surface = townRoadKind === 'gali' ? 'dirt' : 'asphalt';
       } else if (townRoadDist <= townHalfW + 1.8 && surface === 'grass') {
         surface = 'dirt';
       }
+    }
+  }
+
+  // Unified elevated bridge/flyover surfaces (Pul)!
+  // NOTE: When includeRamps === true (vehicles & NPCs on deck), return smooth bridge/flyover height.
+  // Terrain mesh calls sampleSurface(x, z, false) so the ground underneath ROB Flyover & Railway stays unobstructed!
+  if (includeRamps) {
+    const robY = getRobFlyoverElevation(x, z);
+    if (robY !== null && robY > h) {
+      h = robY;
+      surface = 'asphalt';
+    }
+    const npGamY = getNadiPulGamElevation(x, z);
+    if (npGamY !== null && npGamY > h) {
+      h = npGamY;
+      surface = 'asphalt';
+    }
+    const cpY = getChhotuPulElevation(x, z);
+    if (cpY !== null && cpY > h) {
+      h = cpY;
+      surface = 'asphalt';
     }
   }
 
@@ -485,7 +533,7 @@ export function sampleSurface(x, z, includeRamps = true) {
     }
   }
 
-  // Combine highway, town roads, rail track, Saputara Ghat, peaceful Gam & Sea Beach road distances so props never spawn on lanes/tracks!
+  // Combine highway, town roads, Chowk, rail track, Saputara Ghat, peaceful Gam & Sea Beach road distances so props never spawn on lanes/tracks!
   const railDist = getRailDist(x, z);
   return {
     height: h,
@@ -498,6 +546,7 @@ export function sampleSurface(x, z, includeRamps = true) {
       gamRoad.dist + 4.0,
       beachRoadDist + 1.8,
       townRoadDist + (9.0 - townHalfW),
+      Math.max(0, cwDist - cw.outerRadius + 4.0),
       railDist + 4.2
     ),
     hwDist: hw.dist,
@@ -506,11 +555,21 @@ export function sampleSurface(x, z, includeRamps = true) {
     beachRoadDist,
     townRoadDist,
     railDist,
+    onChowk: cwDist <= cw.outerRadius + 1.2,
   };
 }
 
 export function sampleHeight(x, z, includeRamps = true) {
   return sampleSurface(x, z, includeRamps).height;
+}
+
+// Unified aliases requested for players, AI traffic, and walking NPCs crossing roads & bridges ("pul")
+export function getGroundHeight(x, z) {
+  return sampleSurface(x, z, false).height;
+}
+
+export function getRoadSurfaceHeight(x, z) {
+  return sampleSurface(x, z, true).height;
 }
 
 // Smooth 0..1 factor for how deep the player is inside the peaceful Gam countryside zone

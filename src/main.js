@@ -54,6 +54,7 @@ class BharatDriveGame {
     // Build Mini-India World & Systems
     this.world = new MiniIndiaWorld(this.scene);
     this.traffic = new TrafficManager(this.scene, this.world.highwayLoop);
+    this.traffic.citySignals = this.world.cityExpansion?.signals || [];
     this.livingHumans = new LivingHumansManager(this.scene, this.traffic, this.world.nightMaterials);
     this.police = new PoliceSystem(this.scene);
     this.police.setEventCallback((evt) => {
@@ -785,6 +786,37 @@ class BharatDriveGame {
     }
   }
 
+  enforceBridgeGuardrails() {
+    const rails = this.world?.cityExpansion?.bridgeGuardrails;
+    if (!rails || rails.length === 0 || this.player.active) return;
+    const p = this.physics;
+    const minExtra = Math.max(1.0, (p.d?.width || 2.0) * 0.45);
+    for (let i = 0; i < rails.length; i++) {
+      const r = rails[i];
+      if (p.y < r.minY) continue; // Only catch cars actually ON the elevated bridge/flyover deck!
+      const dx = p.x - r.x;
+      const dz = p.z - r.z;
+      const minDist = r.r + minExtra;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < minDist * minDist && dSq > 0.0001) {
+        const d = Math.sqrt(dSq);
+        const nx = dx / d;
+        const nz = dz / d;
+        const push = minDist - d;
+        p.x += nx * push * 1.05;
+        p.z += nz * push * 1.05;
+        const vn = p.vx * nx + p.vz * nz;
+        if (vn < 0) {
+          p.vx -= nx * vn * 1.25;
+          p.vz -= nz * vn * 1.25;
+          if (Math.abs(vn) > 3.0) {
+            this.sound.playBumpThud(Math.min(0.55, Math.abs(vn) * 0.05));
+          }
+        }
+      }
+    }
+  }
+
   enforceWorldColliders() {
     const colliders = this.world?.colliders;
     if (!colliders || colliders.length === 0 || this.player.active) return;
@@ -1310,6 +1342,7 @@ class BharatDriveGame {
     } else {
       this.physics.update(dt, activeInput, rainFactor);
       this.enforceGhatGuardrails();
+      this.enforceBridgeGuardrails();
       this.enforceWorldColliders();
 
       // Deep-water engine stall & safe road respawn

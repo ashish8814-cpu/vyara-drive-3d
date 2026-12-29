@@ -11,6 +11,9 @@ import {
   METRO_LOOP,
   METRO_STATIONS,
   BUS_STOPS,
+  CHOWK_ROUNDABOUT,
+  BRIDGES_META,
+  SMOOTH_GAM_CANAL,
 } from './transitConfig.js';
 
 export class HudManager {
@@ -221,10 +224,31 @@ export class HudManager {
     drawPad(WORLD_CONFIG.landmarks.busStand.x, WORLD_CONFIG.landmarks.busStand.z, 10, 10, 'rgba(239, 68, 68, 0.42)');
     drawPad(WORLD_CONFIG.landmarks.vyaraFort.x, WORLD_CONFIG.landmarks.vyaraFort.z, 12, 10, 'rgba(217, 119, 6, 0.46)');
 
-    // Connected Town Roads (Station Ave, City-Bus Blvd, Kanpura-Fort, River Front, Bridge #2 Link)
-    ctx.strokeStyle = 'rgba(203, 213, 225, 0.78)';
-    ctx.lineWidth = 2.6 * scale;
+    // Peaceful Gam Irrigation Canal (light blue narrow stream!)
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.8)';
+    ctx.lineWidth = 2.0 * scale;
+    ctx.beginPath();
+    SMOOTH_GAM_CANAL.forEach((p, i) => {
+      const m = toMap(p.x, p.z);
+      if (i === 0) ctx.moveTo(m.mx, m.my);
+      else ctx.lineTo(m.mx, m.my);
+    });
+    ctx.stroke();
+
+    // Connected Town Roads (City Grid = light slate, Service = muted grey, Village Alleys/Galis = warm tan dashed!)
     SMOOTH_TOWN_ROADS.forEach((tr) => {
+      ctx.save();
+      if (tr.kind === 'gali') {
+        ctx.strokeStyle = 'rgba(217, 169, 108, 0.85)';
+        ctx.lineWidth = 1.6 * scale;
+        ctx.setLineDash([2.5 * scale, 2.0 * scale]);
+      } else if (tr.kind === 'service') {
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.72)';
+        ctx.lineWidth = 1.8 * scale;
+      } else {
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.84)';
+        ctx.lineWidth = 2.6 * scale;
+      }
       ctx.beginPath();
       tr.points.forEach((p, i) => {
         const m = toMap(p.x, p.z);
@@ -232,6 +256,34 @@ export class HudManager {
         else ctx.lineTo(m.mx, m.my);
       });
       ctx.stroke();
+      ctx.restore();
+    });
+
+    // Central Vyara City Roundabout (Chowk) ring & green island
+    const cwPt = toMap(CHOWK_ROUNDABOUT.x, CHOWK_ROUNDABOUT.z);
+    ctx.strokeStyle = 'rgba(241, 245, 249, 0.94)';
+    ctx.lineWidth = 3.2 * scale;
+    ctx.beginPath();
+    ctx.arc(cwPt.mx, cwPt.my, 4.4 * scale, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(34, 197, 94, 0.7)';
+    ctx.beginPath();
+    ctx.arc(cwPt.mx, cwPt.my, 2.4 * scale, 0, Math.PI * 2);
+    ctx.fill();
+
+    // All Bridges & Flyovers ("Pul") shaded in distinct warm amber/orange highlight!
+    BRIDGES_META.forEach((br) => {
+      const a = toMap(br.x0, br.z0);
+      const b = toMap(br.x1, br.z1);
+      ctx.save();
+      ctx.strokeStyle = br.kind === 'flyover' ? '#fb923c' : br.kind === 'rail_bridge' ? '#a78bfa' : '#f59e0b';
+      ctx.lineWidth = (br.kind === 'flyover' || br.width >= 16 ? 4.8 : 3.4) * scale;
+      ctx.lineCap = 'butt';
+      ctx.beginPath();
+      ctx.moveTo(a.mx, a.my);
+      ctx.lineTo(b.mx, b.my);
+      ctx.stroke();
+      ctx.restore();
     });
 
     // Ground Indian Railways closed loop (dashed amber/gold track!)
@@ -251,8 +303,8 @@ export class HudManager {
 
     // Elevated Metro Rail closed viaduct loop (solid bright cyan!)
     ctx.save();
-    ctx.strokeStyle = 'rgba(34, 211, 238, 0.9)';
-    ctx.lineWidth = 2.1 * scale;
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.94)';
+    ctx.lineWidth = 2.3 * scale;
     ctx.beginPath();
     METRO_LOOP.forEach((p, i) => {
       const m = toMap(p.x, p.z);
@@ -968,7 +1020,7 @@ export class HudManager {
       ctx.fillText('M', pt.rx, pt.ry + 0.5);
     }
 
-    // Live moving Railway Train (red-gold) & Elevated Metro Train (bright cyan) dots!
+    // Live moving Railway Train (red-gold 'T') & Elevated Metro Train (bright cyan 'M') dots!
     const tState = railwaySystem?.getMapState?.();
     if (tState) {
       const tp = toRadar(tState.train.x, tState.train.z);
@@ -977,19 +1029,25 @@ export class HudManager {
         ctx.strokeStyle = '#fef08a';
         ctx.lineWidth = 2.0;
         ctx.beginPath();
-        ctx.arc(tp.rx, tp.ry, 4.8, 0, Math.PI * 2);
+        ctx.arc(tp.rx, tp.ry, 6.2, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+        ctx.fillStyle = '#fefce8';
+        ctx.font = '900 7.5px system-ui, sans-serif';
+        ctx.fillText('T', tp.rx, tp.ry + 0.5);
       }
       const mp = toRadar(tState.metro.x, tState.metro.z);
       if (Math.hypot(mp.rx - half, mp.ry - half) <= half + 4) {
-        ctx.fillStyle = '#22d3ee';
+        ctx.fillStyle = '#06b6d4';
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 2.0;
         ctx.beginPath();
-        ctx.arc(mp.rx, mp.ry, 4.5, 0, Math.PI * 2);
+        ctx.arc(mp.rx, mp.ry, 6.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+        ctx.fillStyle = '#082f49';
+        ctx.font = '900 8px system-ui, sans-serif';
+        ctx.fillText('M', mp.rx, mp.ry + 0.5);
       }
     }
 

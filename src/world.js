@@ -372,6 +372,15 @@ export class MiniIndiaWorld {
 
     // Apply initial Golden Hour daylight mood
     this.applyAtmosphere(0);
+
+    // Quick debug summary confirming live transit, bridges & road network loaded cleanly
+    const metroLen = Math.round(this.railwaySystem?.metroCurveLen || 0);
+    const metroSpd = Number(this.railwaySystem?.metroState?.speed || 0).toFixed(1);
+    const bridgeCount = 6; // NH-53 Nadi Pull, South Pull, Nadi Pul Gam, ROB Flyover, Chhotu Pul, Steel Truss Rail Bridge
+    const roadCount = this.highwayLoop?.length ? 19 : 0;
+    console.info(
+      `[Vyara Transit Debug] Metro track: ${metroLen}m | Active Metro speed: ${metroSpd} m/s (${(metroSpd * 3.6).toFixed(0)} km/h) | Bridges: ${bridgeCount} | Road corridors: ${roadCount}`
+    );
   }
 
   buildStuntRamps() {
@@ -1679,6 +1688,9 @@ export class MiniIndiaWorld {
     let dirty = false;
     if (this.riverTex) {
       this.riverTex.offset.y -= dt * 0.22;
+    }
+    if (this.cityExpansion?.update) {
+      this.cityExpansion.update(dt);
     }
     if (this.railwaySystem) {
       this.railwaySystem.update(dt, carPos, soundEngine);

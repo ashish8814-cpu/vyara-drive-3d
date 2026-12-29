@@ -1,7 +1,7 @@
-// Single source of truth for Vyara Drive 3D expanded roads, railway loop, elevated metro loop,
-// 4 railway stations, 3 metro stations, 2 animated level crossings (phataks), & 5 bus stops.
-// Every spline is mathematically checked to stay clear of NH-53 Toll Plaza, Custom Garage,
-// Banyan Pond (Talav), Vyara Market, City Main St, Statue Circle, Vyara Fort, Gam & Sea Beach.
+// Single source of truth for Vyara Drive 3D expanded roads, bridges ("pul"/flyovers),
+// Central Roundabout (Chowk), Traffic Signals, Peaceful Gam alleys/farm tracks,
+// ground Indian Railways loop (4 stations, 2 phataks), elevated Metro viaduct (3 stations),
+// and 5 covered bus stops.
 
 export function buildClosedCatmullRom(ctrlPts, stepsPerSeg = 10) {
   const out = [];
@@ -132,19 +132,153 @@ export function distToPolyline(pts, x, z, closed = false) {
   return Math.sqrt(bestSq);
 }
 
+function computeBounds(pts) {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.z < minZ) minZ = p.z;
+    if (p.z > maxZ) maxZ = p.z;
+  }
+  return { minX, maxX, minZ, maxZ };
+}
+
 // ============================================================================
-// 1. NEW CONNECTED PAVED ROADS (with lane markings, curbs & streetlights)
+// 1. CENTRAL ROUNDABOUT (CHOWK), BRIDGES ("PUL"/FLYOVERS) & TRAFFIC SIGNALS
 // ============================================================================
-// All keep safe width (halfWidth = 4.2m -> 8.4m two-lane town road)
+export const CHOWK_ROUNDABOUT = {
+  x: 42,
+  z: 48,
+  islandRadius: 7.4,
+  outerRadius: 15.8,
+  roadHalfWidth: 4.4,
+};
+
+// City Flyover / Road Overbridge ("ROB Pul") lifting City–Bus Stand–Station Blvd
+// cleanly OVER the ground railway track at x=111.4, z=118!
+// Headroom underneath deck at x=111.4 is ~5.45m (plenty for WAP-7 loco & tall trucks/buses).
+export const ROB_FLYOVER = {
+  id: 'rob_pul',
+  name: 'Vyara ROB Flyover',
+  z: 118,
+  xStart: 64,
+  xEnd: 158,
+  xFlatStart: 96,
+  xFlatEnd: 126,
+  halfWidth: 4.6, // 9.2m wide 2-lane elevated deck
+  deckY: 6.25,
+};
+
+// Village–City River Bridge ("Nadi Pul") connecting Peaceful Gam to Vyara City/NH-53
+export const NADI_PUL_GAM = {
+  id: 'nadi_pul_gam',
+  name: 'Nadi Pul (Gam–City)',
+  x: 198,
+  z: 168,
+  yaw: 0.72, // Aligned along Village–City entry corridor (182,152) -> (218,186)
+  length: 34,
+  halfSpan: 17,
+  halfWidth: 4.6,
+  deckY: 2.05,
+};
+
+// Narrow rustic irrigation stream / canal crossing Peaceful Gam outer fields
+export const GAM_CANAL_POINTS = [
+  { x: 252, z: 146 },
+  { x: 256, z: 168 },
+  { x: 260, z: 188 },
+  { x: 266, z: 210 },
+  { x: 274, z: 234 },
+];
+export const SMOOTH_GAM_CANAL = buildOpenCatmullRom(GAM_CANAL_POINTS, 6);
+
+// Rustic concrete culvert / stone-rail Village Canal Bridge ("Chhotu Pul")
+export const CHHOTU_PUL = {
+  id: 'chhotu_pul',
+  name: 'Chhotu Pul (Farm Bridge)',
+  x: 260,
+  z: 188,
+  yaw: Math.PI * 0.5 - 0.14,
+  length: 14,
+  halfSpan: 7,
+  halfWidth: 3.0,
+  deckY: 1.25,
+};
+
+// Concrete Road Bridge #2 over Nadi River directly beneath Elevated Metro Viaduct
+export const ROAD_BRIDGE_2 = {
+  id: 'south_bypass_pul',
+  name: 'South Pull (River Bridge)',
+  x: 24,
+  z: 176,
+  deckY: 1.55,
+  halfSpan: 17.5,
+  width: 9.2,
+  halfWidth: 4.6,
+};
+
+// Unified Bridge registry for minimap rendering, guardrail collision & debug logging
+export const BRIDGES_META = [
+  { id: 'nadi_pull_nh53', name: 'NH-53 Nadi Pull', kind: 'road_bridge', x: 12, z: 210, x0: -6, z0: 210, x1: 30, z1: 210, width: 18, deckY: 1.95 },
+  { id: ROAD_BRIDGE_2.id, name: ROAD_BRIDGE_2.name, kind: 'road_bridge', x: 24, z: 176, x0: 24, z0: 159, x1: 18, z1: 193, width: 9.2, deckY: ROAD_BRIDGE_2.deckY },
+  { id: NADI_PUL_GAM.id, name: NADI_PUL_GAM.name, kind: 'village_bridge', x: NADI_PUL_GAM.x, z: NADI_PUL_GAM.z, x0: 185, z0: 155, x1: 211, z1: 181, width: 9.2, deckY: NADI_PUL_GAM.deckY },
+  { id: ROB_FLYOVER.id, name: ROB_FLYOVER.name, kind: 'flyover', x: 111.4, z: 118, x0: ROB_FLYOVER.xStart, z0: 118, x1: ROB_FLYOVER.xEnd, z1: 118, width: 9.2, deckY: ROB_FLYOVER.deckY },
+  { id: CHHOTU_PUL.id, name: CHHOTU_PUL.name, kind: 'culvert_bridge', x: CHHOTU_PUL.x, z: CHHOTU_PUL.z, x0: 253, z0: 188, x1: 267, z1: 188, width: 6.0, deckY: CHHOTU_PUL.deckY },
+  { id: 'rail_truss_bridge', name: 'Steel Truss Rail Bridge', kind: 'rail_bridge', x: 54, z: 168, x0: 54, z0: 151, x1: 54, z1: 185, width: 5.2, deckY: 1.65 },
+];
+
+// Working 4-way traffic signal intersections in Vyara City (cycled by traffic.js!)
+export const TRAFFIC_SIGNALS = [
+  { id: 'sig_market', name: 'Market Cross', x: 42, z: -52, offsetSec: 0, cycleSec: 18 },
+  { id: 'sig_bus', name: 'Bus Stand Cross', x: 42, z: 92, offsetSec: 6, cycleSec: 18 },
+  { id: 'sig_station', name: 'Station Square', x: 92, z: 48, offsetSec: 12, cycleSec: 18 },
+];
+
+// ============================================================================
+// 2. COMPLEX INTERCONNECTED ROAD NETWORK (City Grid + Service Lanes + Village Web)
+// ============================================================================
 export const TOWN_ROADS = [
+  // --- Vyara City Core & Radiating Chowk Avenues ---
+  {
+    id: 'chowk_ns_ave',
+    name: 'Central Chowk N–S Avenue',
+    kind: 'city',
+    halfWidth: 4.4,
+    ctrl: [
+      { x: 42, z: 118 },  // Joins Bus Stand Blvd
+      { x: 42, z: 92 },   // Signal #2
+      { x: 42, z: 48 },   // Central Chowk Roundabout!
+      { x: 42, z: 0 },
+      { x: 42, z: -52 },  // Signal #1
+      { x: 42, z: -108 },
+      { x: 42, z: -172 },
+      { x: 40, z: -210 }, // Straight to NH-53 Petrol Pump!
+    ],
+  },
+  {
+    id: 'chowk_ew_ave',
+    name: 'Central Chowk E–W Avenue',
+    kind: 'city',
+    halfWidth: 4.4,
+    ctrl: [
+      { x: -108, z: 68 }, // Statue Circle
+      { x: -64, z: 48 },
+      { x: -8, z: 48 },
+      { x: 42, z: 48 },   // Central Chowk Roundabout!
+      { x: 92, z: 48 },   // Signal #3 (Station Square)
+    ],
+  },
   {
     id: 'station_market_ave',
     name: 'Station – Market Avenue',
+    kind: 'city',
     halfWidth: 4.4,
     ctrl: [
-      { x: 92, z: 118 },
+      { x: 92, z: 106 },
       { x: 92, z: 72 },
-      { x: 92, z: 26 },   // Vyara Junction forecourt (west of Platform 1!)
+      { x: 92, z: 48 },   // Signal #3
+      { x: 92, z: 26 },   // Vyara Junction Forecourt
       { x: 92, z: -26 },
       { x: 86, z: -76 },
       { x: 102, z: -92 }, // Surti & DNC Market
@@ -153,31 +287,100 @@ export const TOWN_ROADS = [
   {
     id: 'market_north_link',
     name: 'Market – NH-53 North Link',
+    kind: 'city',
     halfWidth: 4.2,
     ctrl: [
       { x: 102, z: -108 },
       { x: 84, z: -134 },
       { x: 64, z: -172 },
-      { x: 64, z: -210 }, // Joins NH-53 North straight near Fuel Station / Service Bay!
+      { x: 64, z: -210 }, // Joins NH-53 Service Bay!
     ],
   },
   {
     id: 'city_station_blvd',
-    name: 'City – Bus Stand – Station Blvd',
+    name: 'City – Bus Stand – ROB Flyover Blvd',
+    kind: 'city',
     halfWidth: 4.6,
     ctrl: [
       { x: -108, z: 86 },  // Tadkuva Statue Circle south edge
       { x: -64, z: 118 },
       { x: -6, z: 118 },   // Sai Mall & Tower Rd
       { x: 38, z: 118 },   // Vyara Old Bus Stand
-      { x: 92, z: 118 },   // Connects to Station Ave
-      { x: 146, z: 118 },
+      { x: 64, z: 118 },   // ROB Flyover West ramp start
+      { x: 111.4, z: 118 }, // ROB Flyover apex over railway!
+      { x: 158, z: 118 },  // ROB Flyover East ramp end
       { x: 180, z: 95 },   // Joins NH-53 East near Khodiyar Dhaba!
+    ],
+  },
+  // Parallel Ground-Level Service Roads beside ROB Flyover + Underpass Connectors!
+  {
+    id: 'rob_service_north',
+    name: 'Flyover Service Rd (North)',
+    kind: 'service',
+    halfWidth: 3.1,
+    ctrl: [
+      { x: 62, z: 118 },
+      { x: 68, z: 104 },
+      { x: 111.4, z: 104 },
+      { x: 154, z: 104 },
+      { x: 162, z: 118 },
+    ],
+  },
+  {
+    id: 'rob_service_south',
+    name: 'Flyover Service Rd (South)',
+    kind: 'service',
+    halfWidth: 3.1,
+    ctrl: [
+      { x: 62, z: 118 },
+      { x: 68, z: 132 },
+      { x: 111.4, z: 132 },
+      { x: 154, z: 132 },
+      { x: 162, z: 118 },
+    ],
+  },
+  // City grid cross-streets weaving between apartments, market, Garage & Station
+  {
+    id: 'city_grid_mid_south',
+    name: 'Sai Cross Street',
+    kind: 'city',
+    halfWidth: 3.8,
+    ctrl: [
+      { x: -58, z: 92 },
+      { x: -6, z: 92 },
+      { x: 42, z: 92 },   // Signal #2
+      { x: 92, z: 92 },
+    ],
+  },
+  {
+    id: 'city_grid_market_west',
+    name: 'DNC Market Cross Street',
+    kind: 'city',
+    halfWidth: 3.8,
+    ctrl: [
+      { x: 42, z: -52 },  // Signal #1
+      { x: 92, z: -52 },
+      { x: 138, z: -52 },
+      { x: 150, z: -76 }, // Direct link toward Vyara Custom Garage!
+    ],
+  },
+  {
+    id: 'city_talav_link',
+    name: 'Talav – Market – City Cross Street',
+    kind: 'city',
+    halfWidth: 4.0,
+    ctrl: [
+      { x: -88, z: -8 },  // Kanpura Village
+      { x: -46, z: -12 },
+      { x: -24, z: -48 },
+      { x: 42, z: -52 },  // Joins Signal #1!
+      { x: 86, z: -76 },  // Surti & DNC Market
     ],
   },
   {
     id: 'west_ring_bypass',
     name: 'Kanpura – Fort – Songadh Link',
+    kind: 'city',
     halfWidth: 4.1,
     ctrl: [
       { x: -180, z: -38 }, // Jalaram Dhaba NH-53 West
@@ -186,21 +389,24 @@ export const TOWN_ROADS = [
       { x: -108, z: 50 },  // Tadkuva Statue Circle north edge
     ],
   },
+  // Curved City Outskirts Bypass linking toward Saputara Ghat / Sea Beach approach!
   {
-    id: 'city_talav_link',
-    name: 'Talav – Market – City Cross Street',
-    halfWidth: 4.0,
+    id: 'outskirts_ghat_bypass',
+    name: 'Ghat – Beach Outskirts Bypass',
+    kind: 'bypass',
+    halfWidth: 3.9,
     ctrl: [
-      { x: -88, z: -8 },   // Kanpura Village
-      { x: -46, z: -12 },
-      { x: -24, z: -48 },
-      { x: 26, z: -64 },
-      { x: 86, z: -76 },   // Surti & DNC Market
+      { x: -64, z: 48 },   // Branches off Chowk West Ave
+      { x: -68, z: -12 },
+      { x: -58, z: -88 },
+      { x: -32, z: -158 },
+      { x: -12, z: -210 }, // Direct link to Sea Beach Coastal Highway!
     ],
   },
   {
     id: 'river_front_road',
     name: 'Swami Vivekanand River Front Rd',
+    kind: 'city',
     halfWidth: 4.0,
     ctrl: [
       { x: 12, z: 210 },   // NH-53 Nadi Pull south approach
@@ -213,6 +419,7 @@ export const TOWN_ROADS = [
   {
     id: 'city_river_bridge_link',
     name: 'City – South Pull Bypass Rd',
+    kind: 'city',
     halfWidth: 4.2,
     ctrl: [
       { x: 18, z: 120 },   // Between Sai Mall & Bus Stand
@@ -221,35 +428,103 @@ export const TOWN_ROADS = [
       { x: 12, z: 210 },   // Joins NH-53 Nadi Pull!
     ],
   },
+
+  // --- Peaceful Gam (Village) Paved Entry + Loop + Narrow Alleys ("Galis") + Farm Tracks ---
+  {
+    id: 'gam_entry_paved',
+    name: 'Peaceful Gam Main Road (Nadi Pul)',
+    kind: 'village_paved',
+    halfWidth: 3.9,
+    ctrl: [
+      { x: 168, z: 140 }, // NH-53 SE exit
+      { x: 184, z: 154 },
+      { x: 198, z: 168 }, // Nadi Pul (Village–City River Bridge!)
+      { x: 218, z: 186 },
+      { x: 236, z: 194 }, // Central village square
+    ],
+  },
+  {
+    id: 'gam_central_loop',
+    name: 'Gam Kuvo (Well) Loop',
+    kind: 'village_paved',
+    halfWidth: 3.2,
+    ctrl: [
+      { x: 234, z: 194 },
+      { x: 244, z: 184 },
+      { x: 254, z: 194 },
+      { x: 250, z: 208 },
+      { x: 236, z: 208 },
+      { x: 234, z: 194 },
+    ],
+  },
+  {
+    id: 'gam_gali_east',
+    name: 'Gam East Gali (Mud Alley)',
+    kind: 'gali',
+    halfWidth: 2.3,
+    ctrl: [
+      { x: 254, z: 194 },
+      { x: 260, z: 188 }, // Crosses Chhotu Pul (Rustic Canal Bridge!)
+      { x: 274, z: 186 },
+      { x: 276, z: 208 },
+      { x: 262, z: 224 },
+      { x: 242, z: 224 }, // Connects behind Safe House courtyard
+    ],
+  },
+  {
+    id: 'gam_gali_north',
+    name: 'Gam North Farm Track',
+    kind: 'gali',
+    halfWidth: 2.3,
+    ctrl: [
+      { x: 244, z: 184 },
+      { x: 246, z: 168 },
+      { x: 264, z: 162 },
+      { x: 274, z: 186 },
+    ],
+  },
+  {
+    id: 'gam_halt_track',
+    name: 'Gam – Railway Halt Track',
+    kind: 'gali',
+    halfWidth: 2.6,
+    ctrl: [
+      { x: 236, z: 208 },
+      { x: 218, z: 214 },
+      { x: 196, z: 226 }, // Peaceful Gam Railway Halt!
+    ],
+  },
 ];
 
 export const SMOOTH_TOWN_ROADS = TOWN_ROADS.map((r) => ({
   ...r,
-  points: buildOpenCatmullRom(r.ctrl, 6),
+  points: buildOpenCatmullRom(r.ctrl, r.kind === 'gali' ? 5 : 6),
 }));
 
-// Road speed breakers near stations & schools (outside NH-53)
+// Road speed breakers near stations, school & village entry
 export const TOWN_SPEED_BREAKERS = [
   { x: 92, z: 48, angle: 0, width: 8.6, length: 3.0, height: 0.16 },
   { x: 92, z: 4, angle: 0, width: 8.6, length: 3.0, height: 0.16 },
   { x: -24, z: 118, angle: Math.PI / 2, width: 9.0, length: 3.0, height: 0.16 },
   { x: 58, z: 118, angle: Math.PI / 2, width: 9.0, length: 3.0, height: 0.16 },
+  { x: 42, z: -28, angle: 0, width: 8.4, length: 2.8, height: 0.15 },
+  { x: 222, z: 189, angle: 0.72, width: 7.4, length: 2.6, height: 0.14 },
 ];
 
 // ============================================================================
-// 2. GROUND INDIAN RAILWAYS LOOP (~1,352m), 4 STATIONS & 2 PHATAK CROSSINGS
+// 3. GROUND INDIAN RAILWAYS LOOP (~1,352m), 4 STATIONS & 2 PHATAK CROSSINGS
 // ============================================================================
 const RAIL_CTRL = [
-  { x: 111.4, z: 26 },   // 1. Vyara Junction (straight N-S, matches existing station!)
+  { x: 111.4, z: 26 },   // 1. Vyara Junction (straight N-S)
   { x: 111.4, z: -22 },
-  { x: 129, z: -86 },    // Clean corridor between Market (102,-92) & Custom Garage (150,-90)
+  { x: 129, z: -86 },    // Clean gap between Market & Custom Garage
   { x: 118, z: -144 },
   { x: 62, z: -162 },
   { x: -12, z: -162 },
   { x: -92, z: -158 },
-  { x: -136, z: -124 },  // 4. Songadh Road Station (NW hill/ghat approach)
+  { x: -136, z: -124 },  // 4. Songadh Road Station
   { x: -152, z: -56 },
-  { x: -152, z: 8 },     // 2. Bardoli Halt (West city/highway side)
+  { x: -152, z: 8 },     // 2. Bardoli Halt
   { x: -150, z: 86 },
   { x: -124, z: 146 },
   { x: -62, z: 166 },
@@ -258,177 +533,86 @@ const RAIL_CTRL = [
   { x: 54, z: 210 },     // Phatak #1 — NH-53 South straightaway level crossing!
   { x: 74, z: 246 },
   { x: 140, z: 248 },
-  { x: 188, z: 232 },    // 3. Peaceful Gam Halt (near Gam village!)
+  { x: 188, z: 232 },    // 3. Peaceful Gam Halt
   { x: 184, z: 198 },
   { x: 146, z: 176 },    // Phatak #2 — NH-53 SE curve level crossing!
-  { x: 122, z: 132 },
+  { x: 122, z: 132 },    // Passes UNDER Vyara ROB Flyover (5.4m headroom!)
   { x: 111.4, z: 80 },
 ];
 
 export const RAIL_LOOP = buildClosedCatmullRom(RAIL_CTRL, 10);
 export const RAIL_TABLE = buildArcLengthTable(RAIL_LOOP, true);
-
-// Steel Truss Railway Bridge span parameters (crossing Nadi River at (54, 168))
 export const RAIL_BRIDGE = { x: 54, z: 168, deckY: 1.65, halfSpan: 17.5 };
 
 export const RAILWAY_STATIONS = [
-  {
-    id: 'vyara_jct',
-    name: 'Vyara Junction',
-    guName: 'વ્યારા જં.',
-    code: 'VYA • 394650',
-    tag: 'R:Vyara',
-    x: 111.4,
-    z: 26,
-    side: -1,         // Main platform on west side (-X), second platform on east (+X)
-    isMajor: true,
-    length: 44,
-    dwellSec: 11,
-  },
-  {
-    id: 'bardoli_halt',
-    name: 'Bardoli Halt',
-    guName: 'બારડોલી',
-    code: 'BIY • HALT',
-    tag: 'R:Bardoli',
-    x: -152,
-    z: 8,
-    side: 1,          // Platform on east side facing city
-    isMajor: false,
-    length: 28,
-    dwellSec: 9,
-  },
-  {
-    id: 'gam_halt',
-    name: 'Peaceful Gam Halt',
-    guName: 'ગામ હોલ્ટ',
-    code: 'PGM • HALT',
-    tag: 'R:Gam',
-    x: 188,
-    z: 232,
-    side: 1,
-    isMajor: false,
-    length: 26,
-    dwellSec: 9,
-  },
-  {
-    id: 'songadh_rd',
-    name: 'Songadh Road Station',
-    guName: 'સોનગઢ રોડ',
-    code: 'SGD • RD',
-    tag: 'R:Songadh',
-    x: -136,
-    z: -124,
-    side: 1,
-    isMajor: false,
-    length: 30,
-    dwellSec: 10,
-  },
+  { id: 'vyara_jct', name: 'Vyara Junction', guName: 'વ્યારા જં.', code: 'VYA • 394650', tag: 'R:Vyara', x: 111.4, z: 26, side: -1, isMajor: true, length: 44, dwellSec: 11 },
+  { id: 'bardoli_halt', name: 'Bardoli Halt', guName: 'બારડોલી', code: 'BIY • HALT', tag: 'R:Bardoli', x: -152, z: 8, side: 1, isMajor: false, length: 28, dwellSec: 9 },
+  { id: 'gam_halt', name: 'Peaceful Gam Halt', guName: 'ગામ હોલ્ટ', code: 'PGM • HALT', tag: 'R:Gam', x: 188, z: 232, side: 1, isMajor: false, length: 26, dwellSec: 9 },
+  { id: 'songadh_rd', name: 'Songadh Road Station', guName: 'સોનગઢ રોડ', code: 'SGD • RD', tag: 'R:Songadh', x: -136, z: -124, side: 1, isMajor: false, length: 30, dwellSec: 10 },
 ];
 
-// Attach exact arc-length S & tangent angle for each railway station
 RAILWAY_STATIONS.forEach((st) => {
   const hit = findClosestSplineS(RAIL_LOOP, RAIL_TABLE.cum, RAIL_TABLE.total, st.x, st.z);
   st.s = hit.s;
   const samp = sampleClosedSplineAtS(RAIL_LOOP, RAIL_TABLE.cum, RAIL_TABLE.total, hit.s);
-  st.tx = samp.tx;
-  st.tz = samp.tz;
-  st.rx = samp.rx;
-  st.rz = samp.rz;
-  st.yaw = samp.yaw;
-  st.trackX = samp.x;
-  st.trackZ = samp.z;
+  st.tx = samp.tx; st.tz = samp.tz; st.rx = samp.rx; st.rz = samp.rz; st.yaw = samp.yaw;
+  st.trackX = samp.x; st.trackZ = samp.z;
 });
 
-// Two Animated Railway Level Crossings (Phataks) on NH-53!
 export const PHATAKS = [
   { id: 'phatak_south', name: 'NH-53 South Phatak', x: 54, z: 210, roadDirX: 1, roadDirZ: 0 },
   { id: 'phatak_se', name: 'NH-53 SE Curve Phatak', x: 146, z: 176, roadDirX: 0.707, roadDirZ: -0.707 },
 ];
 PHATAKS.forEach((ph) => {
   const hit = findClosestSplineS(RAIL_LOOP, RAIL_TABLE.cum, RAIL_TABLE.total, ph.x, ph.z);
-  ph.s = hit.s;
-  ph.trackX = hit.x;
-  ph.trackZ = hit.z;
+  ph.s = hit.s; ph.trackX = hit.x; ph.trackZ = hit.z;
   const samp = sampleClosedSplineAtS(RAIL_LOOP, RAIL_TABLE.cum, RAIL_TABLE.total, hit.s);
   ph.railYaw = samp.yaw;
   ph.roadYaw = Math.atan2(ph.roadDirX, ph.roadDirZ);
 });
 
 // ============================================================================
-// 3. ELEVATED METRO LOOP (~9.4m above ground/bridges!) & 3 ELEVATED STATIONS
+// 4. ELEVATED METRO LOOP (Visible right over NH-53 Spawn, Vyara City & Village Edge!)
 // ============================================================================
 const METRO_CTRL = [
-  { x: 216, z: 26 },
-  { x: 212, z: -28 },    // 2. NH-53 Plaza Metro (east of Toll Plaza canopy!)
-  { x: 202, z: -108 },
-  { x: 162, z: -162 },
+  { x: 204, z: 26 },
+  { x: 208, z: -28 },    // 2. NH-53 Plaza Metro (right beside Toll Plaza & visible from spawn!)
+  { x: 196, z: -108 },
+  { x: 158, z: -162 },
   { x: 92, z: -138 },    // 1. Vyara Market Metro (close to Surti/DNC Market!)
   { x: 18, z: -124 },
   { x: -58, z: -122 },
-  { x: -136, z: -136 },  // 3. Coastal / Hill View Metro (scenic NW vista!)
+  { x: -136, z: -136 },  // 3. Coastal / Hill View Metro
   { x: -158, z: -56 },
   { x: -156, z: 36 },
   { x: -124, z: 124 },
   { x: -56, z: 152 },
-  { x: 24, z: 176 },     // Elevated Metro Viaduct Span directly above Nadi River & Road Bridge #2!
+  { x: 24, z: 176 },     // Elevated Metro Viaduct Span over Nadi River & Road Bridge #2!
   { x: 102, z: 178 },
-  { x: 164, z: 146 },
-  { x: 222, z: 96 },     // Cleanly east of Khodiyar Dhaba (204, 76)!
+  { x: 164, z: 146 },    // Sweeps right toward Village–City River Bridge edge!
+  { x: 218, z: 96 },
 ];
 
 export const METRO_LOOP = buildClosedCatmullRom(METRO_CTRL, 10);
 export const METRO_TABLE = buildArcLengthTable(METRO_LOOP, true);
-export const METRO_CLEARANCE = 9.4; // Consistent 9.4m above ground roads & river bridges!
+export const METRO_CLEARANCE = 9.6; // Always >= 9.6m above ground & bridges!
 
 export const METRO_STATIONS = [
-  {
-    id: 'market_metro',
-    name: 'Vyara Market Metro',
-    short: 'Market Metro',
-    tag: 'M:Market',
-    x: 92,
-    z: -138,
-    side: 1,
-    dwellSec: 7,
-  },
-  {
-    id: 'plaza_metro',
-    name: 'NH-53 Plaza Metro',
-    short: 'NH-53 Plaza',
-    tag: 'M:NH-53',
-    x: 212,
-    z: -28,
-    side: 1,
-    dwellSec: 7,
-  },
-  {
-    id: 'hill_metro',
-    name: 'Coastal / Hill View Metro',
-    short: 'Hill View Metro',
-    tag: 'M:Hill',
-    x: -136,
-    z: -136,
-    side: 1,
-    dwellSec: 7,
-  },
+  { id: 'plaza_metro', name: 'NH-53 Plaza Metro', short: 'NH-53 Plaza', tag: 'M:NH-53', x: 208, z: -28, side: 1, dwellSec: 7 },
+  { id: 'market_metro', name: 'Vyara Market Metro', short: 'Market Metro', tag: 'M:Market', x: 92, z: -138, side: 1, dwellSec: 7 },
+  { id: 'hill_metro', name: 'Coastal / Hill View Metro', short: 'Hill View Metro', tag: 'M:Hill', x: -136, z: -136, side: 1, dwellSec: 7 },
 ];
 
 METRO_STATIONS.forEach((ms) => {
   const hit = findClosestSplineS(METRO_LOOP, METRO_TABLE.cum, METRO_TABLE.total, ms.x, ms.z);
   ms.s = hit.s;
   const samp = sampleClosedSplineAtS(METRO_LOOP, METRO_TABLE.cum, METRO_TABLE.total, hit.s);
-  ms.tx = samp.tx;
-  ms.tz = samp.tz;
-  ms.rx = samp.rx;
-  ms.rz = samp.rz;
-  ms.yaw = samp.yaw;
-  ms.trackX = samp.x;
-  ms.trackZ = samp.z;
+  ms.tx = samp.tx; ms.tz = samp.tz; ms.rx = samp.rx; ms.rz = samp.rz; ms.yaw = samp.yaw;
+  ms.trackX = samp.x; ms.trackZ = samp.z;
 });
 
 // ============================================================================
-// 4. 5 COVERED ROADSIDE BUS STOPS (AI & player buses stop + board/alight!)
+// 5. 5 COVERED ROADSIDE BUS STOPS
 // ============================================================================
 export const BUS_STOPS = [
   { id: 'bs_nh53', name: 'NH-53 Highway Stop', x: 168.5, z: 58, roadX: 175.1, roadZ: 58, rotY: Math.PI * 0.5, dir: 1 },
@@ -439,45 +623,20 @@ export const BUS_STOPS = [
 ];
 
 // ============================================================================
-// 5. CONCRETE ROAD BRIDGE #2 OVER NADI RIVER (at (24, 176))
+// 6. PRECOMPUTED AABBS & FAST DISTANCE QUERIES (60 FPS Mobile Optimization!)
 // ============================================================================
-export const ROAD_BRIDGE_2 = { x: 24, z: 176, deckY: 1.55, halfSpan: 17.5, width: 9.2 };
-
-// Precomputed AABBs for fast early-out checks in sampleSurface() & prop culling
 SMOOTH_TOWN_ROADS.forEach((tr) => {
-  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  for (let i = 0; i < tr.points.length; i++) {
-    const p = tr.points[i];
-    if (p.x < minX) minX = p.x;
-    if (p.x > maxX) maxX = p.x;
-    if (p.z < minZ) minZ = p.z;
-    if (p.z > maxZ) maxZ = p.z;
-  }
-  tr.bounds = { minX, maxX, minZ, maxZ };
+  tr.bounds = computeBounds(tr.points);
 });
-
-function computeBounds(pts) {
-  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  for (let i = 0; i < pts.length; i++) {
-    const p = pts[i];
-    if (p.x < minX) minX = p.x;
-    if (p.x > maxX) maxX = p.x;
-    if (p.z < minZ) minZ = p.z;
-    if (p.z > maxZ) maxZ = p.z;
-  }
-  return { minX, maxX, minZ, maxZ };
-}
 const RAIL_BOUNDS = computeBounds(RAIL_LOOP);
 const METRO_BOUNDS = computeBounds(METRO_LOOP);
-
-// Strided coarse loop (~115 segs vs 230) keeps accuracy < 0.35m while doubling speed on mobile!
 const RAIL_COARSE = RAIL_LOOP.filter((_, i) => i % 2 === 0);
 const METRO_COARSE = METRO_LOOP.filter((_, i) => i % 2 === 0);
 
-// Helper queries for world/terrain prop placement
 export function getTownRoadDist(x, z) {
   let best = Infinity;
   let bestHalfW = 4.2;
+  let bestRoad = null;
   for (let i = 0; i < SMOOTH_TOWN_ROADS.length; i++) {
     const r = SMOOTH_TOWN_ROADS[i];
     const b = r.bounds;
@@ -487,9 +646,10 @@ export function getTownRoadDist(x, z) {
     if (d < best) {
       best = d;
       bestHalfW = r.halfWidth;
+      bestRoad = r;
     }
   }
-  return { dist: best, halfWidth: bestHalfW };
+  return { dist: best, halfWidth: bestHalfW, road: bestRoad };
 }
 
 export function getRailDist(x, z) {
@@ -504,4 +664,53 @@ export function getMetroDist(x, z) {
     return 999;
   }
   return distToPolyline(METRO_COARSE, x, z, true);
+}
+
+export function getCanalDist(x, z) {
+  return distToPolyline(SMOOTH_GAM_CANAL, x, z, false);
+}
+
+// Compute smooth bridge/flyover surface elevation directly above ground if player/AI is ON a bridge deck!
+export function getRobFlyoverElevation(x, z) {
+  const f = ROB_FLYOVER;
+  if (Math.abs(z - f.z) > f.halfWidth + 0.6 || x < f.xStart || x > f.xEnd) return null;
+  let t = 0;
+  if (x >= f.xFlatStart && x <= f.xFlatEnd) {
+    t = 1;
+  } else if (x < f.xFlatStart) {
+    const u = (x - f.xStart) / (f.xFlatStart - f.xStart);
+    t = u * u * (3 - 2 * u); // Smooth cosine-like ramp with zero harsh lip!
+  } else {
+    const u = (f.xEnd - x) / (f.xEnd - f.xFlatEnd);
+    t = u * u * (3 - 2 * u);
+  }
+  return 0.42 + t * (f.deckY - 0.42);
+}
+
+export function getNadiPulGamElevation(x, z) {
+  const b = NADI_PUL_GAM;
+  const dx = x - b.x;
+  const dz = z - b.z;
+  const sinA = Math.sin(b.yaw);
+  const cosA = Math.cos(b.yaw);
+  const along = dx * sinA + dz * cosA;
+  const across = dx * cosA - dz * sinA;
+  if (Math.abs(across) > b.halfWidth + 0.8 || Math.abs(along) > b.halfSpan + 10) return null;
+  const t = Math.max(0, Math.min(1, 1 - (Math.abs(along) - b.halfSpan * 0.45) / (b.halfSpan * 0.55 + 10)));
+  const smooth = t * t * (3 - 2 * t);
+  return 0.52 + smooth * (b.deckY - 0.52);
+}
+
+export function getChhotuPulElevation(x, z) {
+  const b = CHHOTU_PUL;
+  const dx = x - b.x;
+  const dz = z - b.z;
+  const sinA = Math.sin(b.yaw);
+  const cosA = Math.cos(b.yaw);
+  const along = dx * sinA + dz * cosA;
+  const across = dx * cosA - dz * sinA;
+  if (Math.abs(across) > b.halfWidth + 0.6 || Math.abs(along) > b.halfSpan + 5) return null;
+  const t = Math.max(0, Math.min(1, 1 - (Math.abs(along) - b.halfSpan * 0.4) / (b.halfSpan * 0.6 + 5)));
+  const smooth = t * t * (3 - 2 * t);
+  return 0.6 + smooth * (b.deckY - 0.6);
 }

@@ -553,21 +553,27 @@ export class LivingHumansManager {
       }
 
       const haltedMetro = railwaySystem.metroState?.haltedStation?.id || null;
+      const doorsOpen = (railwaySystem.metroState?.doorOpenAmt || 0) > 0.2;
       for (let i = 0; i < this.metroGroups.length; i++) {
         const mg = this.metroGroups[i];
         if (Math.hypot(focusPos.x - mg.station.trackX, focusPos.z - mg.station.trackZ) > CULL_DIST) continue;
-        const isHalted = haltedMetro === mg.station.id;
+        const isHalted = haltedMetro === mg.station.id && doorsOpen;
         for (let k = 0; k < mg.npcs.length; k++) {
           const n = mg.npcs[k];
           if (n.isStaff) continue;
-          const targetLx = isHalted ? mg.station.side * 2.55 : n.baseLocalX;
+          // Commuter 1 boards inward through open sliding doors; commuter 2 steps out onto platform!
+          const targetLx = isHalted
+            ? (k % 2 === 1 ? mg.station.side * 1.95 : mg.station.side * 3.15)
+            : n.baseLocalX;
           if (Math.abs(n.localX - targetLx) > 0.05) {
-            n.localX += (targetLx - n.localX) * Math.min(1, dt * 1.5);
+            n.localX += (targetLx - n.localX) * Math.min(1, dt * 1.85);
             const wx = mg.station.trackX + n.localX * mg.cosR + n.localZ * mg.sinR;
             const wz = mg.station.trackZ - n.localX * mg.sinR + n.localZ * mg.cosR;
             n.group.position.set(wx, mg.deckY, wz);
-            applySimpleWalkPose(n, dt, 1.1);
+            applySimpleWalkPose(n, dt, 1.25);
           }
+          // Briefly tuck boarded commuter inside coach once doors open deeply
+          n.group.visible = !(isHalted && k % 2 === 1 && Math.abs(n.localX - mg.station.side * 1.95) < 0.22);
         }
       }
     }
