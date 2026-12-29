@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { createTireTreadTexture, createLicensePlateTexture } from './textures.js';
 import { loadVehicleGLB, REMOTE_MODEL_URLS } from './modelLoader.js';
+import { createUnderglowMesh, createSpoilerMesh } from './garage.js';
+import { getGarageItem } from './garageConfig.js';
 
 const VEHICLE_GLB_CONFIG = {
   sterrato: {
@@ -809,6 +811,28 @@ export function buildVehicleModel(spec) {
   looseBumperR.visible = false;
   body.add(looseBumperR);
 
+  // Lightweight additive-blended radial gradient neon plane under chassis
+  const underglow = createUnderglowMesh(width, length);
+  root.add(underglow.mesh);
+
+  // Lightweight Sport GT Wing spoiler (fitted to sports cars/SUV, hidden on trucks/buses)
+  const spoilerGroup = createSpoilerMesh(spec);
+  body.add(spoilerGroup);
+
+  // Collect procedural alloy rim materials for non-destructive recoloring
+  const procRimMats = [];
+  wheels.forEach((w) => {
+    if (w.rimMat) procRimMats.push(w.rimMat);
+    if (w.spokeMat) procRimMats.push(w.spokeMat);
+  });
+
+  // Base finish defaults for Stock restoration
+  const basePaintColor = spec.color;
+  const baseRimColor = spec.wheelColor;
+  const baseGlossRough = spec.id === 'thar' ? 0.40 : 0.20;
+  const baseGlossMetal = spec.id === 'thar' ? 0.28 : 0.70;
+  const baseGlossClear = spec.id === 'thar' ? 0.35 : 1.0;
+
   const applyDamageVisuals = (dmgState) => {
     const f = dmgState.front || 0;
     const r = dmgState.rear || 0;
@@ -834,13 +858,112 @@ export function buildVehicleModel(spec) {
     looseBumperF.visible = f > 0.48;
     looseBumperR.visible = r > 0.48;
 
-    // Paint dulls slightly & scratches show as damage accumulates
-    paintMat.roughness = (spec.id === 'thar' ? 0.44 : 0.22) + total * 0.34;
-    if (vehicleObj.glbPaintMat) {
-      vehicleObj.glbPaintMat.roughness = (vehicleObj.glbPaintBaseRoughness ?? 0.16) + total * 0.38;
+    vehicleObj.damageTotal = total;
+    if (vehicleObj.lastLoadout) {
+      vehicleObj.applyCustomization(vehicleObj.lastLoadout, total);
+    } else {
+      paintMat.roughness = (spec.id === 'thar' ? 0.44 : 0.22) + total * 0.34;
+      if (vehicleObj.glbPaintMat) {
+        vehicleObj.glbPaintMat.roughness = (vehicleObj.glbPaintBaseRoughness ?? 0.16) + total * 0.38;
+      }
     }
     // Slight chassis skew on severe collision
     body.userData.twistZ = (l - rt) * 0.025;
+  };
+
+  const applyCustomization = (loadout, damageTotal = vehicleObj.damageTotal || 0) => {
+    if (!loadout) return;
+    vehicleObj.lastLoadout = { ...loadout };
+    vehicleObj.damageTotal = damageTotal;
+
+    const paintItem = getGarageItem('paint', loadout.paint);
+    const finishItem = getGarageItem('finish', loadout.finish);
+    const neonItem = getGarageItem('neon', loadout.neon);
+    const stanceItem = getGarageItem('stance', loadout.stance);
+    const rimItem = getGarageItem('rims', loadout.rims);
+    const tintItem = getGarageItem('tint', loadout.tint);
+    const spoilerItem = getGarageItem('spoiler', loadout.spoiler);
+
+    const paintHex = paintItem?.color !== null && paintItem?.color !== undefined ? paintItem.color : basePaintColor;
+    const isMatte = finishItem?.id === 'matte';
+
+    // Apply Paint Colour & Finish (Glossy vs Matte) to both procedural & GLB Ferrari materials
+    const applyPaintMat = (m, bRough, bMetal, bClear) => {
+      if (!m) return;
+      if (m.color) m.color.setHex(paintHex);
+      if (isMatte) {
+        m.metalness = 0.0;
+        m.roughness = Math.min(1, 0.84 + damageTotal * 0.12);
+        if ('clearcoat' in m) m.clearcoat = 0.0;
+        if ('clearcoatRoughness' in m) m.clearcoatRoughness = 0.8;
+        if ('envMapIntensity' in m) m.envMapIntensity = 0.48;
+      } else {
+        m.metalness = bMetal;
+        m.roughness = Math.min(0.95, bRough + damageTotal * 0.34);
+        if ('clearcoat' in m) m.clearcoat = bClear;
+        if ('clearcoatRoughness' in m) m.clearcoatRoughness = 0.04;
+        if ('envMapIntensity' in m) m.envMapIntensity = 1.65;
+      }
+      m.needsUpdate = true;
+    };
+    applyPaintMat(paintMat, baseGlossRough, baseGlossMetal, baseGlossClear);
+    applyPaintMat(vehicleObj.glbPaintMat, vehicleObj.glbPaintBaseRoughness ?? 0.2, 0.7, 1.0);
+
+    // Apply Window Tint (Clear / Light Smoke / Dark Limo)
+    const tintHex = tintItem?.color ?? 0x1e3a52;
+    const tintOpacity = tintItem?.opacity ?? 0.42;
+    [glassMat, vehicleObj.glbGlassMat].forEach((gm) => {
+      if (!gm) return;
+      if (gm.color) gm.color.setHex(tintHex);
+      gm.opacity = tintOpacity;
+      gm.needsUpdate = true;
+    });
+
+    // Apply Alloy Rim Colour (non-destructive; never touches tires/brakes!)
+    const targetRimHex = rimItem?.color !== null && rimItem?.color !== undefined ? rimItem.color : baseRimColor;
+    procRimMats.forEach((rm) => {
+      if (rm?.color) rm.color.setHex(targetRimHex);
+    });
+    if (vehicleObj.glbRimMats?.length) {
+      vehicleObj.glbRimMats.forEach((rm) => {
+        if (!rm?.color) return;
+        rm.color.setHex(
+          rimItem?.color !== null && rimItem?.color !== undefined
+            ? rimItem.color
+            : (rm.userData.baseColorHex ?? 0xd4d8de)
+        );
+      });
+    }
+
+    // Apply Underglow Neon
+    if (!neonItem || neonItem.color === null) {
+      underglow.mesh.visible = false;
+      vehicleObj.neonMode = 'off';
+    } else {
+      underglow.mesh.visible = true;
+      if (neonItem.color === 'rgb') {
+        vehicleObj.neonMode = 'rgb';
+      } else {
+        vehicleObj.neonMode = 'solid';
+        underglow.mat.color.setHex(neonItem.color);
+      }
+    }
+
+    // Apply Stance / Suspension Height Target (smoothly lerped on body only; wheels stay grounded!)
+    vehicleObj.targetStanceY = stanceItem?.offsetY ?? 0;
+
+    // Apply Rear Spoiler (Sport GT Wing)
+    spoilerGroup.visible = spoilerItem?.id === 'gt_wing' && !spec.isTraffic;
+  };
+
+  const updateUnderglow = (timeSec, groundAvg) => {
+    if (!underglow.mesh.visible) return;
+    underglow.mesh.position.y = groundAvg + 0.11;
+    if (vehicleObj.neonMode === 'rgb') {
+      const hue = (timeSec * 0.28) % 1;
+      underglow.mat.color.setHSL(hue, 1.0, 0.56);
+    }
+    underglow.mat.opacity = 0.68 + Math.sin(timeSec * 3.2) * 0.12;
   };
 
   const vehicleObj = {
@@ -854,12 +977,23 @@ export function buildVehicleModel(spec) {
     glbHeadlightMats: [],
     glbBrakeLightMats: [],
     glbPaintMat: null,
+    glbGlassMat: null,
+    glbRimMats: [],
     glbPaintBaseRoughness: 0.16,
     glbLoaded: false,
     beamMat,
     headSpot,
     contactShadow,
+    underglow,
+    spoilerGroup,
+    targetStanceY: 0,
+    currentStanceY: 0,
+    neonMode: 'off',
+    lastLoadout: null,
+    damageTotal: 0,
     applyDamageVisuals,
+    applyCustomization,
+    updateUnderglow,
     spec,
   };
 
@@ -869,7 +1003,7 @@ export function buildVehicleModel(spec) {
 /**
  * Asynchronously loads a realistic .glb vehicle model (if configured for spec.id)
  * and swaps out the procedural chassis & wheels while preserving physics-driven suspension,
- * steering, wheel spin, headlights, brake lights, and crash damage visuals.
+ * steering, wheel spin, headlights, brake lights, crash damage visuals, and Garage customizations.
  */
 export async function tryAttachVehicleGLB(vehicleObj, spec, isCurrent = () => true) {
   const cfg = VEHICLE_GLB_CONFIG[spec.id];
@@ -878,16 +1012,18 @@ export async function tryAttachVehicleGLB(vehicleObj, spec, isCurrent = () => tr
   const glb = await loadVehicleGLB(cfg.url, spec, cfg);
   if (!glb || !isCurrent()) return false;
 
-  // Hide procedural chassis while preserving beams, SpotLight, and dent decals
+  // Hide procedural chassis while preserving beams, SpotLight, spoiler, and dent decals
   vehicleObj.proceduralBodyChildren.forEach((child) => {
     child.visible = false;
   });
   vehicleObj.body.add(glb.bodyGroup);
 
-  // Wire GLB emissive headlight & brake light materials + paint roughness + steering wheel
+  // Wire GLB emissive headlight & brake light materials + paint/glass/rim customization hooks + steering wheel
   vehicleObj.glbHeadlightMats = glb.headlightMats;
   vehicleObj.glbBrakeLightMats = glb.brakeLightMats;
   vehicleObj.glbPaintMat = glb.paintMat;
+  vehicleObj.glbGlassMat = glb.glassMat || null;
+  vehicleObj.glbRimMats = glb.rimMats || [];
   vehicleObj.glbPaintBaseRoughness = glb.paintBaseRoughness;
   vehicleObj.glbSteeringWheel = glb.steeringWheel || null;
   vehicleObj.glbLoaded = true;
@@ -909,6 +1045,11 @@ export async function tryAttachVehicleGLB(vehicleObj, spec, isCurrent = () => tr
     vehicleObj.armAnchors.forEach(({ arm }) => {
       arm.visible = false;
     });
+  }
+
+  // Re-apply active saved customization immediately onto the newly loaded GLB materials!
+  if (vehicleObj.lastLoadout) {
+    vehicleObj.applyCustomization(vehicleObj.lastLoadout, vehicleObj.damageTotal || 0);
   }
 
   return true;

@@ -1565,3 +1565,375 @@ html, body {
   touch-action: none;
   -webkit-touch-callout: none;
 }
+
+/* ============================================================
+   VYARA CUSTOM GARAGE (Responsive Landscape Right / Portrait Bottom)
+   ============================================================ */
+.hud-btn.is-garage-menu {
+  background: rgba(8, 145, 178, 0.85);
+  border-color: rgba(165, 243, 252, 0.45);
+}
+.hud-btn.is-garage-menu:hover {
+  background: #06b6d4;
+}
+.hud-btn.is-danger-menu {
+  background: rgba(153, 27, 27, 0.78);
+  border-color: rgba(252, 165, 165, 0.36);
+}
+.hud-btn.is-danger-menu:hover {
+  background: #dc2626;
+}
+
+/* Top-center floating GARAGE prompt — safely away from GAS/BRK/DRIFT/NOS/EXIT */
+.garage-prompt {
+  position: fixed;
+  top: max(16px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%) translateY(-10px);
+  z-index: 34;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 20px;
+  border-radius: 999px;
+  border: 2px solid #22d3ee;
+  background: linear-gradient(135deg, rgba(8, 47, 73, 0.94), rgba(14, 116, 144, 0.94));
+  color: #f8fafc;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  box-shadow: 0 10px 28px rgba(6, 182, 212, 0.45), 0 0 18px rgba(34, 211, 238, 0.35);
+  cursor: pointer;
+  touch-action: manipulation;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.garage-prompt.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(-50%) translateY(0);
+}
+.garage-prompt:active {
+  transform: translateX(-50%) scale(0.95);
+}
+.garage-prompt-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #22d3ee;
+  color: #082f49;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+/* Negative cash spend delta on top-left wallet */
+.cash-delta.is-spend {
+  color: #fca5a5 !important;
+}
+
+/* Hide driving controls & HUD clutter cleanly when inside Vyara Custom Garage */
+body.in-garage .touch-controls,
+body.in-garage .desktop-hint,
+body.in-garage .radar-dock,
+body.in-garage .speedo-cluster,
+body.in-garage .hud-actions,
+body.in-garage .mission-bar,
+body.in-garage .gps-banner,
+body.in-garage .garage-prompt,
+body.in-garage .enter-prompt,
+body.in-garage .wanted-hud,
+body.in-garage .deep-water-warn,
+body.in-garage .oxygen-hud {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  visibility: hidden !important;
+}
+
+.garage-panel {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  width: clamp(295px, 38vw, 415px);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 18px;
+  background: rgba(10, 16, 26, 0.9);
+  border: 1.5px solid rgba(34, 211, 238, 0.38);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.58);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  opacity: 0;
+  transform: translateX(110%);
+  pointer-events: none;
+  transition: opacity 0.24s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.25s ease, box-shadow 0.25s ease;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+.garage-panel.is-open {
+  opacity: 1;
+  transform: translateX(0);
+  pointer-events: auto;
+}
+.garage-panel.is-buy-flash {
+  border-color: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.5), 0 20px 48px rgba(22, 163, 74, 0.35);
+}
+
+.garage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.garage-kicker {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: #22d3ee;
+}
+.garage-car-name {
+  font-size: 17px;
+  font-weight: 800;
+  color: #f8fafc;
+  line-height: 1.2;
+}
+.garage-exit-btn {
+  padding: 9px 13px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(234, 88, 12, 0.92);
+  color: #fff;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.garage-exit-btn:active {
+  transform: scale(0.95);
+}
+
+.garage-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+.garage-tabs::-webkit-scrollbar { display: none; }
+.garage-tab {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(30, 41, 59, 0.72);
+  color: rgba(248, 250, 252, 0.82);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.garage-tab.is-active {
+  background: #0891b2;
+  border-color: #67e8f9;
+  color: #ffffff;
+}
+
+.garage-items {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 8px;
+  overflow-y: auto;
+  padding: 2px 2px 6px;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+.garage-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(255, 255, 255, 0.12);
+  background: rgba(20, 29, 43, 0.86);
+  color: #f8fafc;
+  font-family: var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.1s ease;
+}
+.garage-item:active {
+  transform: scale(0.96);
+}
+.garage-item.is-selected {
+  border-color: #22d3ee;
+  background: rgba(14, 116, 144, 0.34);
+}
+.garage-item.is-equipped {
+  border-color: #22c55e;
+  background: rgba(21, 128, 61, 0.28);
+}
+.garage-swatch {
+  width: 100%;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  color: #f8fafc;
+  background: rgba(51, 65, 85, 0.72);
+}
+.garage-item-name {
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.garage-item-badge {
+  font-size: 11px;
+  font-weight: 800;
+  color: #fde047;
+}
+.garage-item-badge.is-owned {
+  color: #86efac;
+}
+.garage-item-badge.is-equipped {
+  color: #4ade80;
+}
+
+.garage-notice {
+  min-height: 20px;
+  font-size: 12px;
+  font-weight: 800;
+  text-align: center;
+  color: #86efac;
+}
+.garage-notice.is-error {
+  color: #fca5a5;
+}
+
+.garage-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+.garage-sel-name {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+.garage-sel-sub {
+  font-size: 11px;
+  color: rgba(248, 250, 252, 0.68);
+}
+.garage-action-btn {
+  min-width: 118px;
+  padding: 11px 16px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(255, 255, 255, 0.25);
+  background: linear-gradient(135deg, #0891b2, #0284c7);
+  color: #ffffff;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 900;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+.garage-action-btn.is-buy {
+  background: linear-gradient(135deg, #ea580c, #f59e0b);
+  border-color: rgba(254, 240, 138, 0.6);
+  color: #0f172a;
+}
+.garage-action-btn.is-equipped {
+  background: rgba(21, 128, 61, 0.72);
+  border-color: rgba(134, 239, 172, 0.55);
+  color: #dcfce7;
+}
+.garage-action-btn.is-locked-cash {
+  background: rgba(71, 85, 105, 0.85);
+  border-color: rgba(248, 113, 113, 0.5);
+  color: #fecaca;
+}
+.garage-action-btn:active {
+  transform: scale(0.96);
+}
+
+/* Portrait Mobile Bottom Sheet Layout */
+@media (orientation: portrait), (max-width: 680px) and (max-aspect-ratio: 1/1) {
+  .garage-panel {
+    top: auto;
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    bottom: max(8px, env(safe-area-inset-bottom));
+    width: auto;
+    height: min(47vh, 390px);
+    transform: translateY(110%);
+    padding: 12px;
+  }
+  .garage-panel.is-open {
+    transform: translateY(0);
+  }
+  .garage-items {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* In-game Reset Progress Confirmation Popup */
+.reset-confirm-panel {
+  max-width: 380px !important;
+  text-align: center;
+}
+.reset-confirm-sub {
+  margin-top: 8px;
+  line-height: 1.5;
+  font-size: 13.5px;
+}
+.reset-confirm-sub strong {
+  color: #fde047;
+}
+.reset-confirm-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+.reset-btn-cancel {
+  flex: 1;
+  justify-content: center;
+  touch-action: manipulation;
+}
+.reset-btn-yes {
+  flex: 1;
+  justify-content: center;
+  background: #dc2626 !important;
+  border-color: rgba(254, 202, 202, 0.5) !important;
+  touch-action: manipulation;
+}

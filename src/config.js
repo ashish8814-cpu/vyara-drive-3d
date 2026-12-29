@@ -39,10 +39,23 @@ export const WORLD_CONFIG = {
     safeHouse: { x: 242, z: 220, doorX: 242, doorZ: 213.6, yardX: 234, yardZ: 207 }, // Player's cozy Kacha Ghar Safe House
     coastalJunction: { x: -12, z: -210 }, // NH-53 North branch to Sea Beach coastal highway
     seaBeach: { x: 0, z: -294, shoreZ: -318, seaLevel: -0.12 }, // Golden Sea Beach & Arabian Sea
+    customGarage: {
+      x: 150,
+      z: -90,
+      markerX: 152,
+      markerZ: -90,
+      parkX: 151.5,
+      parkZ: -90,
+      parkYaw: Math.PI * 0.5, // Facing East (+X) straight out open front toward NH-53
+      exitX: 175.8,
+      exitZ: -90,
+      exitYaw: Math.PI, // Clean exit into northbound left lane of NH-53
+    },
   },
 };
 
 export const MAP_DESTINATIONS = [
+  { id: 'customGarage', name: 'Vyara Custom Garage', tag: 'Garage', x: 150, z: -90, color: '#06b6d4', icon: 'G' },
   { id: 'beach', name: 'Sea Beach Coast', tag: 'Beach', x: 0, z: -294, color: '#0ea5e9' },
   { id: 'gamHome', name: 'Village Home (Gam)', tag: 'Home', x: 242, z: 214, color: '#22c55e' },
   { id: 'station', name: 'Vyara Railway Station', tag: 'Station', x: 106, z: 26, color: '#facc15' },
@@ -55,7 +68,7 @@ export const MAP_DESTINATIONS = [
   { id: 'talav', name: 'Vyara Lake (Talav)', tag: 'Talav', x: 12, z: -15, color: '#06b6d4' },
   { id: 'bridge', name: 'Nadi Pull (Bridge)', tag: 'Pull', x: 12, z: 210, color: '#0ea5e9' },
   { id: 'repair', name: 'Auto Garage Repair', tag: 'Repair', x: 2, z: 109.5, color: '#10b981' },
-  { id: 'repairHw', name: 'NH-53 Service Bay', tag: 'Garage', x: 64, z: -226, color: '#10b981' },
+  { id: 'repairHw', name: 'NH-53 Service Bay', tag: 'Service', x: 64, z: -226, color: '#10b981' },
   { id: 'village', name: 'Kanpura Gaam', tag: 'Gaam', x: -88, z: -8, color: '#22c55e' },
   { id: 'toll', name: 'NH-53 Toll Plaza', tag: 'Toll', x: 180, z: -28, color: '#3b82f6' },
   { id: 'dhabaE', name: 'Khodiyar Kathiyavadi', tag: 'Dhaba', x: 204, z: 76, color: '#eab308' },

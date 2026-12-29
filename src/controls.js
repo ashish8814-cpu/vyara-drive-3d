@@ -175,8 +175,8 @@ export class InputController {
     }, { passive: false });
 
     document.addEventListener('touchmove', (e) => {
-      // Allow vertical scrolling only inside open modal panels / destination lists
-      const inScrollable = e.target?.closest?.('.car-modal-panel, .map-dest-list, .hud-menu-drawer');
+      // Allow vertical/horizontal scrolling inside open modal panels, lists & Garage customization panel
+      const inScrollable = e.target?.closest?.('.car-modal-panel, .map-dest-list, .hud-menu-drawer, .garage-panel, .garage-items, .garage-tabs');
       if (e.touches.length > 1 || !inScrollable) {
         e.preventDefault();
       }

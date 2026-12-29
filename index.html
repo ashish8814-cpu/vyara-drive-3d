@@ -59,6 +59,10 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
               <span>Map</span>
             </button>
+            <button id="btn-go-garage" class="hud-btn is-garage-menu" type="button" title="Teleport into Vyara Custom Garage">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+              <span>Go to Garage</span>
+            </button>
             <button id="btn-day" class="hud-btn" type="button" title="Cycle Time: Day / Sunset / Night (N)">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/></svg>
               <span id="btn-day-label">Day</span>
@@ -95,6 +99,9 @@
             </button>
             <button id="btn-reset" class="hud-btn" type="button" title="Reset to road (R)">
               <span>↺ Reset</span>
+            </button>
+            <button id="btn-reset-progress" class="hud-btn is-danger-menu" type="button" title="Reset saved cash &amp; customizations">
+              <span>Reset Progress</span>
             </button>
           </div>
         </div>
@@ -138,6 +145,12 @@
     <span id="gps-dist" class="gps-dist">1.2 km</span>
     <button id="gps-clear" class="gps-clear" type="button" title="Cancel GPS route">✖</button>
   </div>
+
+  <!-- Floating Top-Center GARAGE Entry Button (safe distance from bottom driving pedals) -->
+  <button id="garage-prompt" class="garage-prompt" type="button" aria-label="Open Vyara Custom Garage">
+    <span class="garage-prompt-icon">G</span>
+    <span>GARAGE</span>
+  </button>
 
   <!-- Contextual Enter Car Prompt (shown when walking near parked car) -->
   <button id="enter-prompt" class="enter-prompt" type="button">
@@ -279,6 +292,45 @@
         <button id="btn-close-modal" class="modal-close" type="button" aria-label="Close">×</button>
       </div>
       <div id="car-list" class="car-list"></div>
+    </div>
+  </div>
+
+  <!-- Vyara Custom Garage Customization Panel (right 38% landscape / bottom sheet portrait) -->
+  <aside id="garage-panel" class="garage-panel" aria-hidden="true" aria-label="Vyara Custom Garage">
+    <div class="garage-head">
+      <div class="garage-head-info">
+        <div class="garage-kicker">VYARA CUSTOM GARAGE</div>
+        <div id="garage-car-name" class="garage-car-name">Ferrari 458 Rally</div>
+      </div>
+      <button id="btn-garage-exit" class="garage-exit-btn" type="button">BACK TO ROAD</button>
+    </div>
+
+    <div id="garage-tabs" class="garage-tabs" role="tablist" aria-label="Customization Categories"></div>
+
+    <div id="garage-items" class="garage-items" role="tabpanel"></div>
+
+    <div id="garage-notice" class="garage-notice" aria-live="polite"></div>
+
+    <div class="garage-footer">
+      <div class="garage-selected">
+        <div id="garage-sel-name" class="garage-sel-name">Stock Default</div>
+        <div id="garage-sel-sub" class="garage-sel-sub">Equipped on this vehicle</div>
+      </div>
+      <button id="btn-garage-action" class="garage-action-btn is-equipped" type="button">Equipped</button>
+    </div>
+  </aside>
+
+  <!-- Clean In-Game Reset Progress Confirmation Modal (no browser alert/confirm) -->
+  <div id="reset-confirm-modal" class="car-modal" role="dialog" aria-modal="true" aria-label="Reset Progress">
+    <div class="car-modal-panel reset-confirm-panel">
+      <div class="car-modal-title">Reset All Progress?</div>
+      <div class="car-modal-sub reset-confirm-sub">
+        This will reset all unlocked car upgrades, paint, neon, stance, and your wallet back to stock + <strong>₹ 5,000</strong>.
+      </div>
+      <div class="reset-confirm-actions">
+        <button id="btn-reset-cancel" class="hud-btn reset-btn-cancel" type="button">Cancel</button>
+        <button id="btn-reset-yes" class="hud-btn reset-btn-yes" type="button">Yes, Reset</button>
+      </div>
     </div>
   </div>
 

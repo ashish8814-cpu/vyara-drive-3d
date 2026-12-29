@@ -406,8 +406,10 @@ export async function loadVehicleGLB(url, spec, opts = {}) {
 
   const headlightMats = [];
   const brakeLightMats = [];
+  const rimMats = [];
   const clonedMats = new Map();
   let paintMat = null;
+  let glassMat = null;
 
   scene.traverse((child) => {
     if (!child.isMesh) return;
@@ -419,6 +421,20 @@ export async function loadVehicleGLB(url, spec, opts = {}) {
     if (!origMat || Array.isArray(origMat)) return;
 
     const mname = (origMat.name || '').toLowerCase();
+
+    // Ferrari alloy rim meshes only (rim_fl, rim_fr, rim_rl, rim_rr) — never recolor tires/calipers!
+    if (/^rim_(fl|fr|rl|rr)$/.test(lname) || /^rim_(fl|fr|rl|rr)$/.test((child.parent?.name || '').toLowerCase())) {
+      const key = `rim:${origMat.uuid}`;
+      let rm = clonedMats.get(key);
+      if (!rm) {
+        rm = origMat.clone();
+        rm.userData.baseColorHex = rm.color ? rm.color.getHex() : 0xd4d8de;
+        clonedMats.set(key, rm);
+        rimMats.push(rm);
+      }
+      child.material = rm;
+      return;
+    }
 
     // Photorealistic clearcoat metallic supercar paint (Ferrari Body_Color)
     if (mname === 'body_color' || lname === 'body') {
@@ -459,6 +475,7 @@ export async function loadVehicleGLB(url, spec, opts = {}) {
           envMapIntensity: 1.85,
         });
         clonedMats.set(key, glass);
+        glassMat = glass;
       }
       child.material = glass;
       return;
@@ -589,6 +606,8 @@ export async function loadVehicleGLB(url, spec, opts = {}) {
     headlightMats,
     brakeLightMats,
     paintMat,
+    glassMat,
+    rimMats,
     paintBaseRoughness: paintMat ? paintMat.roughness : 0.34,
     size: finalSize,
     scale,

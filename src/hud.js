@@ -3,6 +3,7 @@ import { VEHICLES, WORLD_CONFIG, MAP_DESTINATIONS, STUNT_RAMPS } from './config.
 import { SMOOTH_DIRT_MAIN, SMOOTH_DIRT_SPUR, SMOOTH_GHAT_ROAD, SMOOTH_RIVER, SMOOTH_GAM_ROAD, SMOOTH_BEACH_CONN, SMOOTH_BEACH_BLVD } from './terrain.js';
 import { MISSIONS, formatINR } from './missions.js';
 import { computeGpsRoute, getGpsSteerTarget, getRouteDistance, formatGpsDistance } from './gps.js';
+import { GARAGE_CATEGORIES, GARAGE_ITEMS, getGarageItem, makeItemKey } from './garageConfig.js';
 
 export class HudManager {
   constructor(callbacks) {
@@ -25,6 +26,20 @@ export class HudManager {
     this.enterCarNameEl = document.getElementById('enter-car-name');
     this.repairPromptEl = document.getElementById('repair-prompt');
     this.homePromptEl = document.getElementById('home-prompt');
+    this.garagePromptEl = document.getElementById('garage-prompt');
+    this.garagePanelEl = document.getElementById('garage-panel');
+    this.garageCarNameEl = document.getElementById('garage-car-name');
+    this.garageTabsEl = document.getElementById('garage-tabs');
+    this.garageItemsEl = document.getElementById('garage-items');
+    this.garageNoticeEl = document.getElementById('garage-notice');
+    this.garageSelNameEl = document.getElementById('garage-sel-name');
+    this.garageSelSubEl = document.getElementById('garage-sel-sub');
+    this.garageActionBtn = document.getElementById('btn-garage-action');
+    this.resetModalEl = document.getElementById('reset-confirm-modal');
+    this.garageCategory = 'paint';
+    this.garageSelectedItem = 'stock';
+    this.garageFlashTimer = null;
+    this.garageNoticeTimer = null;
     this.restOverlayEl = document.getElementById('rest-fade-overlay');
     this.restTitleEl = document.getElementById('rest-fade-title');
     this.restSubEl = document.getElementById('rest-fade-sub');
@@ -442,6 +457,35 @@ export class HudManager {
     this.enterPromptEl?.addEventListener('click', () => this.callbacks.onToggleExitCar());
     this.repairPromptEl?.addEventListener('click', () => this.callbacks.onRepair && this.callbacks.onRepair());
     this.homePromptEl?.addEventListener('click', () => this.callbacks.onRestAtHome?.());
+    this.garagePromptEl?.addEventListener('click', () => this.callbacks.onOpenGarage?.(false));
+    document.getElementById('btn-go-garage')?.addEventListener('click', () => {
+      this.closeMenuDrawer();
+      this.callbacks.onOpenGarage?.(true);
+    });
+    document.getElementById('btn-garage-exit')?.addEventListener('click', () => this.callbacks.onCloseGarage?.());
+    this.garageActionBtn?.addEventListener('click', () => {
+      this.callbacks.onGarageAction?.(this.garageCategory, this.garageSelectedItem);
+    });
+    document.getElementById('btn-reset-progress')?.addEventListener('click', () => {
+      this.closeMenuDrawer();
+      this.resetModalEl?.classList.add('is-open');
+    });
+    document.getElementById('btn-reset-cancel')?.addEventListener('click', () => {
+      this.resetModalEl?.classList.remove('is-open');
+    });
+    document.getElementById('btn-reset-yes')?.addEventListener('click', () => {
+      this.resetModalEl?.classList.remove('is-open');
+      this.callbacks.onResetAllProgress?.();
+    });
+    this.resetModalEl?.addEventListener('click', (e) => {
+      if (e.target === this.resetModalEl) this.resetModalEl.classList.remove('is-open');
+    });
+    // Prevent touch-drag / mouse-drag inside Garage UI from orbiting the 3D camera underneath!
+    if (this.garagePanelEl) {
+      ['pointerdown', 'pointermove', 'touchstart', 'touchmove', 'wheel'].forEach((evtName) => {
+        this.garagePanelEl.addEventListener(evtName, (e) => e.stopPropagation(), { passive: true });
+      });
+    }
     document.getElementById('btn-switch-car')?.addEventListener('click', () => this.toggleCarModal());
     document.getElementById('btn-close-modal')?.addEventListener('click', () => this.closeCarModal());
     this.modal?.addEventListener('click', (e) => {
@@ -788,6 +832,30 @@ export class HudManager {
       }
     }
 
+    // Glowing Cyan "G" badge for Vyara Custom Garage (always easy to spot on minimap!)
+    const cg = WORLD_CONFIG.landmarks.customGarage;
+    if (cg) {
+      const gpt = toRadar(cg.markerX, cg.markerZ);
+      let gdx = gpt.rx - half;
+      let gdy = gpt.ry - half;
+      const gd = Math.hypot(gdx, gdy);
+      const maxGR = half - 11;
+      const gx = gd > maxGR ? half + (gdx / gd) * maxGR : gpt.rx;
+      const gy = gd > maxGR ? half + (gdy / gd) * maxGR : gpt.ry;
+      ctx.fillStyle = '#06b6d4';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(gx, gy, 7.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#082f49';
+      ctx.font = '900 9.5px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('G', gx, gy + 0.5);
+    }
+
     // Yellow hazard triangle markers for nearby Stunt Jump Ramps!
     for (let i = 0; i < STUNT_RAMPS.length; i++) {
       const r = STUNT_RAMPS[i];
@@ -985,15 +1053,148 @@ export class HudManager {
     if (this.cashAmountEl) {
       this.cashAmountEl.textContent = formatINR(amount);
     }
-    if (delta > 0 && this.cashWalletEl && this.cashDeltaEl) {
-      this.cashDeltaEl.textContent = `+${formatINR(delta)}`;
+    if (delta !== 0 && this.cashWalletEl && this.cashDeltaEl) {
+      const isSpend = delta < 0;
+      this.cashDeltaEl.textContent = isSpend ? `-${formatINR(Math.abs(delta))}` : `+${formatINR(delta)}`;
+      this.cashDeltaEl.classList.toggle('is-spend', isSpend);
       this.cashWalletEl.classList.add('is-bump');
       this.cashDeltaEl.classList.add('is-visible');
       if (this.cashDeltaTimer) clearTimeout(this.cashDeltaTimer);
       this.cashDeltaTimer = setTimeout(() => {
         this.cashWalletEl?.classList.remove('is-bump');
-        this.cashDeltaEl?.classList.remove('is-visible');
+        this.cashDeltaEl?.classList.remove('is-visible', 'is-spend');
       }, 2100);
+    }
+  }
+
+  setGaragePromptVisible(visible) {
+    this.garagePromptEl?.classList.toggle('is-visible', !!visible);
+  }
+
+  openGarageUI(carName, equipped, unlocked, rupees) {
+    document.body.classList.add('in-garage');
+    this.garagePanelEl?.classList.add('is-open');
+    this.garagePanelEl?.setAttribute('aria-hidden', 'false');
+    if (this.garageCarNameEl) this.garageCarNameEl.textContent = carName;
+    this.garageCategory = 'paint';
+    this.garageSelectedItem = equipped.paint || 'stock';
+    this.showGarageNotice('');
+    this.renderGarageUI(equipped, unlocked, rupees);
+  }
+
+  closeGarageUI() {
+    document.body.classList.remove('in-garage');
+    this.garagePanelEl?.classList.remove('is-open', 'is-buy-flash');
+    this.garagePanelEl?.setAttribute('aria-hidden', 'true');
+    this.showGarageNotice('');
+  }
+
+  showGarageNotice(msg, isError = false) {
+    if (!this.garageNoticeEl) return;
+    this.garageNoticeEl.textContent = msg || '';
+    this.garageNoticeEl.classList.toggle('is-error', !!isError);
+    if (this.garageNoticeTimer) clearTimeout(this.garageNoticeTimer);
+    if (msg) {
+      this.garageNoticeTimer = setTimeout(() => {
+        if (this.garageNoticeEl) this.garageNoticeEl.textContent = '';
+      }, 2400);
+    }
+  }
+
+  flashGarageConfirm(msg = '✓ Purchased & Equipped!') {
+    this.showGarageNotice(msg, false);
+    this.garagePanelEl?.classList.remove('is-buy-flash');
+    void this.garagePanelEl?.offsetWidth;
+    this.garagePanelEl?.classList.add('is-buy-flash');
+    if (this.garageFlashTimer) clearTimeout(this.garageFlashTimer);
+    this.garageFlashTimer = setTimeout(() => {
+      this.garagePanelEl?.classList.remove('is-buy-flash');
+    }, 650);
+  }
+
+  renderGarageUI(equipped, unlocked, rupees) {
+    if (!this.garageTabsEl || !this.garageItemsEl) return;
+    const unlockedSet = new Set(unlocked || []);
+
+    this.garageTabsEl.innerHTML = '';
+    GARAGE_CATEGORIES.forEach((cat) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `garage-tab${cat.id === this.garageCategory ? ' is-active' : ''}`;
+      btn.innerHTML = `<span>${cat.icon}</span><span>${cat.label}</span>`;
+      btn.addEventListener('click', () => {
+        this.garageCategory = cat.id;
+        this.garageSelectedItem = equipped[cat.id] || GARAGE_ITEMS[cat.id][0].id;
+        this.showGarageNotice('');
+        this.callbacks.onGarageSelectCategory?.(cat.id, this.garageSelectedItem);
+        this.renderGarageUI(equipped, unlocked, rupees);
+      });
+      this.garageTabsEl.appendChild(btn);
+    });
+
+    const list = GARAGE_ITEMS[this.garageCategory] || [];
+    this.garageItemsEl.innerHTML = '';
+    list.forEach((it) => {
+      const key = makeItemKey(this.garageCategory, it.id);
+      const isOwned = it.price === 0 || unlockedSet.has(key);
+      const isEquipped = equipped[this.garageCategory] === it.id;
+      const isSelected = this.garageSelectedItem === it.id;
+
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = `garage-item${isSelected ? ' is-selected' : ''}${isEquipped ? ' is-equipped' : ''}`;
+
+      const swatchStyle = (typeof it.swatch === 'string' && (it.swatch.startsWith('#') || it.swatch.startsWith('rgb') || it.swatch.startsWith('linear-')))
+        ? `style="background:${it.swatch}"`
+        : '';
+      const swatchText = swatchStyle ? '' : (it.swatch || '');
+
+      const badgeText = isEquipped ? 'Equipped' : (isOwned ? 'Owned' : formatINR(it.price));
+      const badgeCls = isEquipped ? ' is-equipped' : (isOwned ? ' is-owned' : '');
+
+      card.innerHTML = `
+        <div class="garage-swatch" ${swatchStyle}>${swatchText}</div>
+        <div class="garage-item-name">${it.name}</div>
+        <div class="garage-item-badge${badgeCls}">${badgeText}</div>
+      `;
+      card.addEventListener('click', () => {
+        this.garageSelectedItem = it.id;
+        this.showGarageNotice('');
+        this.callbacks.onGaragePreview?.(this.garageCategory, it.id);
+        this.renderGarageUI(equipped, unlocked, rupees);
+      });
+      this.garageItemsEl.appendChild(card);
+    });
+
+    const sel = getGarageItem(this.garageCategory, this.garageSelectedItem);
+    if (!sel) return;
+    const key = makeItemKey(this.garageCategory, sel.id);
+    const isOwned = sel.price === 0 || unlockedSet.has(key);
+    const isEquipped = equipped[this.garageCategory] === sel.id;
+    const canAfford = rupees >= sel.price;
+
+    if (this.garageSelNameEl) this.garageSelNameEl.textContent = sel.name;
+    if (this.garageSelSubEl) {
+      this.garageSelSubEl.textContent = isEquipped
+        ? 'Equipped on this vehicle'
+        : isOwned
+          ? 'Unlocked • Tap to equip'
+          : (canAfford ? `Previewing live • ${formatINR(sel.price)}` : `Need ${formatINR(sel.price - rupees)} more`);
+    }
+    if (this.garageActionBtn) {
+      this.garageActionBtn.classList.remove('is-buy', 'is-equipped', 'is-locked-cash');
+      if (isEquipped) {
+        this.garageActionBtn.textContent = 'Equipped';
+        this.garageActionBtn.classList.add('is-equipped');
+      } else if (isOwned) {
+        this.garageActionBtn.textContent = 'Equip';
+      } else if (canAfford) {
+        this.garageActionBtn.textContent = `Buy ${formatINR(sel.price)}`;
+        this.garageActionBtn.classList.add('is-buy');
+      } else {
+        this.garageActionBtn.textContent = `Need ${formatINR(sel.price - rupees)}`;
+        this.garageActionBtn.classList.add('is-locked-cash');
+      }
     }
   }
 
@@ -1178,9 +1379,11 @@ export class HudManager {
       } else if (onFoot) {
         this.surfaceEl.textContent = player.nearCar ? 'On Foot • Near Car' : 'On Foot • Exploring';
       } else {
-        const { village, market, city, bridge, banyanPond, repairCity, repairHighway, riverGhat, station, busStand, statueCircle, vyaraFort, ghatViewpoint } = WORLD_CONFIG.landmarks;
+        const { village, market, city, bridge, banyanPond, repairCity, repairHighway, riverGhat, station, busStand, statueCircle, vyaraFort, ghatViewpoint, customGarage } = WORLD_CONFIG.landmarks;
         let label = null;
-        if (ghatViewpoint && Math.hypot(activeX - ghatViewpoint.x, activeZ - ghatViewpoint.z) < 24) {
+        if (customGarage && Math.hypot(activeX - customGarage.markerX, activeZ - customGarage.markerZ) < 11) {
+          label = 'Vyara Custom Garage';
+        } else if (ghatViewpoint && Math.hypot(activeX - ghatViewpoint.x, activeZ - ghatViewpoint.z) < 24) {
           label = 'Saputara Viewpoint';
         } else if (Math.hypot(activeX - repairCity.x, activeZ - repairCity.z) < 8 || Math.hypot(activeX - repairHighway.x, activeZ - repairHighway.z) < 9) {
           label = 'Car Repair Shop';

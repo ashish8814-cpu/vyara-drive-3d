@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 import { WORLD_CONFIG } from './config.js';
 import { sampleHeight } from './terrain.js';
+import { saveManager } from './saveManager.js';
 
-const CASH_STORAGE_KEY = 'vyara_drive_cash_v1';
 const DEFAULT_START_CASH = 5000;
 const INR_FMT = new Intl.NumberFormat('en-IN');
 
@@ -238,37 +238,32 @@ export class MissionSystem {
   }
 
   loadCash() {
-    try {
-      if (typeof localStorage === 'undefined') return DEFAULT_START_CASH;
-      const raw = localStorage.getItem(CASH_STORAGE_KEY);
-      if (raw === null) {
-        localStorage.setItem(CASH_STORAGE_KEY, String(DEFAULT_START_CASH));
-        return DEFAULT_START_CASH;
-      }
-      const parsed = Number(raw);
-      if (Number.isFinite(parsed) && parsed >= 0) return Math.round(parsed);
-    } catch {
-      // Ignore storage errors (private mode / Node)
-    }
-    return DEFAULT_START_CASH;
+    return saveManager.getRupees() ?? DEFAULT_START_CASH;
   }
 
   saveCash() {
-    try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(CASH_STORAGE_KEY, String(Math.round(this.cash)));
-      }
-    } catch {
-      // Ignore storage errors
-    }
+    saveManager.setRupees(this.cash);
   }
 
   addCash(amount) {
     const delta = Math.round(amount || 0);
     if (delta === 0) return this.cash;
-    this.cash = Math.max(0, this.cash + delta);
-    this.saveCash();
+    this.cash = saveManager.addRupees(delta);
     this.callbacks.onCashChange?.(this.cash, delta);
+    return this.cash;
+  }
+
+  spendCash(amount) {
+    const cost = Math.max(0, Math.round(amount || 0));
+    if (this.cash < cost) return false;
+    this.cash = saveManager.setRupees(this.cash - cost);
+    this.callbacks.onCashChange?.(this.cash, -cost);
+    return true;
+  }
+
+  setCashDirect(amount) {
+    this.cash = saveManager.setRupees(Math.max(0, Math.round(amount || 0)));
+    this.callbacks.onCashChange?.(this.cash, 0);
     return this.cash;
   }
 

@@ -31,6 +31,7 @@ import { buildSaputaraGhatExtras } from './ghat.js';
 import { NpcCrowdManager } from './npcCrowd.js';
 import { buildPeacefulGamVillage } from './gam.js';
 import { buildSeaBeachCoast } from './beach.js';
+import { buildCustomGarageBay } from './garage.js';
 
 function createSkyCloudTexture() {
   const c = document.createElement('canvas');
@@ -619,6 +620,12 @@ export class MiniIndiaWorld {
     if (this.seaBeach?.colliders?.length) {
       this.colliders.push(...this.seaBeach.colliders);
     }
+
+    // 7. Build open-front "VYARA CUSTOM GARAGE" bay off NH-53 near Vyara Market
+    this.customGarage = buildCustomGarageBay(this.scene, this.nightMaterials, this.nightLights);
+    if (this.customGarage?.colliders?.length) {
+      this.colliders.push(...this.customGarage.colliders);
+    }
   }
 
   buildSpeedBreakersAndPotholes() {
@@ -1052,7 +1059,8 @@ export class MiniIndiaWorld {
       if (info.roadDist < 17 || info.ghatDist < 12.5) continue;
       if (info.height < -0.1 || info.height > 28) continue;
       // Keep clear of landmarks
-      const { dhabaEast: dE, dhabaWest: dW, petrolPump: pP, village: vl, market: mk, city: ct, banyanPond: bp, station: st, busStand: bs, statueCircle: sc, vyaraFort: vf, ghatViewpoint: gv } = WORLD_CONFIG.landmarks;
+      const { dhabaEast: dE, dhabaWest: dW, petrolPump: pP, village: vl, market: mk, city: ct, banyanPond: bp, station: st, busStand: bs, statueCircle: sc, vyaraFort: vf, ghatViewpoint: gv, customGarage: cg } = WORLD_CONFIG.landmarks;
+      if (cg && Math.hypot(x - (cg.x + 8), z - cg.z) < 24) continue;
       if (Math.hypot(x - dE.x, z - dE.z) < 22) continue;
       if (Math.hypot(x - dW.x, z - dW.z) < 22) continue;
       if (Math.hypot(x - pP.x, z - pP.z) < 22) continue;
@@ -1187,7 +1195,8 @@ export class MiniIndiaWorld {
       if (info.surface !== 'grass') continue;
       if (info.roadDist < 15.5 || info.roadDist > 75 || info.ghatDist < 12) continue;
       if (info.height < -0.2 || info.height > 12) continue;
-      const { village: vl, market: mk, city: ct, banyanPond: bp, ghatViewpoint: gv } = WORLD_CONFIG.landmarks;
+      const { village: vl, market: mk, city: ct, banyanPond: bp, ghatViewpoint: gv, customGarage: cg } = WORLD_CONFIG.landmarks;
+      if (cg && Math.hypot(x - (cg.x + 8), z - cg.z) < 22) continue;
       if (Math.hypot(x - vl.x, z - vl.z) < 32) continue;
       if (Math.hypot(x - mk.x, z - mk.z) < 28) continue;
       if (Math.hypot(x - ct.x, z - ct.z) < 40) continue;
@@ -1338,6 +1347,8 @@ export class MiniIndiaWorld {
       if (gs && Math.hypot(px - gs.x, pz - gs.z) < 22) continue;
       const cj = WORLD_CONFIG.landmarks.coastalJunction;
       if (cj && Math.hypot(px - cj.x, pz - cj.z) < 18) continue;
+      const cg = WORLD_CONFIG.landmarks.customGarage;
+      if (cg && Math.abs(pz - cg.z) < 14 && px > cg.x - 10 && px < cg.x + 30) continue;
       polePositions.push({ x: px, y: getHighwayBaseHeight(px, pz), z: pz, rotY: Math.atan2(tx, tz) });
       lampBulbPositions.push({ x: px - rx * 1.5, y: getHighwayBaseHeight(px, pz) + 8.1, z: pz - rz * 1.5 });
       this.colliders.push({ type: 'circle', x: px, z: pz, r: 0.36 });
@@ -1659,7 +1670,7 @@ export class MiniIndiaWorld {
     this.beacon.group.visible = true;
   }
 
-  update(dt, carPos, carActive = true) {
+  update(dt, carPos, carActive = true, inGarage = false) {
     let dirty = false;
     if (this.autoCycle) {
       // Optional gentle continuous Day -> Sunset -> Night loop
@@ -1746,6 +1757,11 @@ export class MiniIndiaWorld {
     // Animate rolling ocean waves, white shoreline foam & shack bulbs
     if (this.seaBeach) {
       this.seaBeach.update(nowMs * 0.001, this.nightFactor);
+    }
+
+    // Animate Vyara Custom Garage cyan marker ring, beacon & soft interior bay light
+    if (this.customGarage) {
+      this.customGarage.update(nowMs * 0.001, this.nightFactor, inGarage);
     }
 
     // Update 29 realistic Avaturn GLB NPCs across Gam, Vyara Market/City, Sea Beach & Hill Station

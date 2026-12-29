@@ -16,6 +16,8 @@ import { PlayerCharacter } from './player.js';
 import { PoliceSystem } from './police.js';
 import { MissionSystem, formatINR } from './missions.js';
 import { createFloatingGpsArrow, getGpsSteerTarget } from './gps.js';
+import { saveManager } from './saveManager.js';
+import { getGarageItem, makeItemKey } from './garageConfig.js';
 
 const CAMERA_MODES = ['Chase', 'Hood', 'Orbit'];
 const TIME_MODES = ['day', 'sunset', 'night', 'auto'];
@@ -97,16 +99,25 @@ class BharatDriveGame {
     this.cameraShake = 0;
     this.nearRepairBay = false;
     this.nearSafeHouse = false;
+    this.nearGarage = false;
+    this.inGarage = false;
+    this.garageOrbitYaw = 0.72;
+    this.garageOrbitPitch = 0.24;
+    this.garageOrbitDist = 6.4;
+    this.garageIdleTime = 0;
+    this.garageLastDragYaw = 0;
+    this.garagePreviewLoadout = null;
     this.isResting = false;
     this.waterRespawnTimer = null;
     this.waterDamageTriggered = false;
     this.obstacleBumpCooldown = 0;
 
-    // Load saved car & time mode from Safe House progress (if present)
-    const saved = this.loadSafeHouseSave();
-    const startSpec = (saved?.carId && VEHICLES.find((v) => v.id === saved.carId)) || VEHICLES[0];
-    if (typeof saved?.timeModeIdx === 'number' && saved.timeModeIdx >= 0 && saved.timeModeIdx < TIME_MODES.length) {
-      this.timeModeIdx = saved.timeModeIdx;
+    // Load saved car, time mode & customizations from versioned vyara_drive_3d_save_v1
+    const savedCarId = saveManager.getSelectedCarId();
+    const startSpec = VEHICLES.find((v) => v.id === savedCarId) || VEHICLES[0];
+    const savedTime = saveManager.getTimeModeIdx();
+    if (typeof savedTime === 'number' && savedTime >= 0 && savedTime < TIME_MODES.length) {
+      this.timeModeIdx = savedTime;
       this.isNight = TIME_MODES[this.timeModeIdx] === 'night';
       this.world.setTimeMode(TIME_MODES[this.timeModeIdx]);
     }
@@ -134,6 +145,12 @@ class BharatDriveGame {
       onToggleExitCar: () => this.toggleExitCar(),
       onRepair: () => this.repairVehicle(),
       onRestAtHome: () => this.restAtHome(),
+      onOpenGarage: (teleport) => this.openGarage(teleport),
+      onCloseGarage: () => this.closeGarage(),
+      onGarageSelectCategory: () => this.restoreGaragePreview(),
+      onGaragePreview: (cat, itemId) => this.previewGarageItem(cat, itemId),
+      onGarageAction: (cat, itemId) => this.handleGarageAction(cat, itemId),
+      onResetAllProgress: () => this.resetAllProgress(),
       onCycleCamera: () => this.cycleCamera(),
       onToggleDayNight: () => this.toggleDayNight(),
       onToggleHeadlights: () => this.toggleHeadlights(),
@@ -229,10 +246,13 @@ class BharatDriveGame {
     const model = buildVehicleModel(spec);
     this.vehicleModel = model;
     this.scene.add(model.root);
+    // Apply saved customization immediately (and auto-reapply when Ferrari GLB finishes loading!)
+    const equipped = saveManager.getEquipped(spec.id);
+    model.applyCustomization?.(equipped, this.damageState?.total || 0);
     if (this.damageState && model.applyDamageVisuals) {
       model.applyDamageVisuals(this.damageState);
     }
-    this.syncVehicleVisuals();
+    this.syncVehicleVisuals(0.016);
 
     // Seamlessly upgrade vehicle mesh to realistic .glb if present (keeps procedural mesh as fallback!)
     tryAttachVehicleGLB(model, spec, () => this.vehicleSpawnSeq === seq && this.vehicleModel === model);
@@ -359,29 +379,188 @@ class BharatDriveGame {
   }
 
   loadSafeHouseSave() {
-    try {
-      if (typeof localStorage === 'undefined') return null;
-      const raw = localStorage.getItem('vyara_drive_save_v1');
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
+    return {
+      carId: saveManager.getSelectedCarId(),
+      timeModeIdx: saveManager.getTimeModeIdx(),
+      cash: saveManager.getRupees(),
+    };
   }
 
   saveSafeHouseProgress() {
-    try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('vyara_drive_save_v1', JSON.stringify({
-          carId: this.personalSpec?.id || 'sterrato',
-          timeModeIdx: this.timeModeIdx,
-          cash: this.missions?.cash ?? 5000,
-          savedAt: Date.now(),
-        }));
-      }
-      this.missions?.saveCash?.();
-    } catch {
-      // Ignore storage errors
+    saveManager.setSelectedCarId(this.personalSpec?.id || 'sterrato');
+    saveManager.setTimeModeIdx(this.timeModeIdx);
+    if (this.missions) saveManager.setRupees(this.missions.cash);
+  }
+
+  openGarage(teleportToBay = false) {
+    if (this.inGarage) return;
+    this.sound.init();
+    this.clearWaterDamageState();
+    this.hud.closeMenuDrawer?.();
+    this.hud.closeMapModal?.();
+    this.hud.closeCarModal?.();
+
+    // Bring player's personal vehicle cleanly into the bay
+    if (this.activeTrafficVehicle) {
+      this.traffic.parkVehicle(this.activeTrafficVehicle, this.physics);
+      this.activeTrafficVehicle = null;
     }
+    if (this.player.active) {
+      this.player.enterCar();
+      this.hud.setOnFootMode(false);
+    }
+    this.personalCarPos = null;
+    const cg = WORLD_CONFIG.landmarks.customGarage;
+    this.physics.setVehicle(this.personalSpec, false, {
+      x: cg.parkX,
+      y: sampleHeight(cg.parkX, cg.parkZ, false) + this.personalSpec.dimensions.rideHeight + 0.1,
+      z: cg.parkZ,
+      yaw: cg.parkYaw,
+      speed: 0,
+    });
+    this.physics.vx = 0;
+    this.physics.vz = 0;
+    this.physics.vy = 0;
+    this.physics.yawRate = 0;
+    this.physics.steer = 0;
+    this.hud.setActiveVehicle(this.personalSpec);
+
+    this.inGarage = true;
+    this.nearGarage = false;
+    this.hud.setGaragePromptVisible?.(false);
+
+    // Classic front-3/4 showroom angle facing open side of the bay
+    this.garageOrbitYaw = cg.parkYaw + 0.85;
+    this.garageOrbitPitch = 0.22;
+    this.garageOrbitDist = this.personalSpec.id === 'thar' ? 7.0 : 6.2;
+    this.input.orbitYaw = this.garageOrbitYaw;
+    this.input.orbitPitch = this.garageOrbitPitch;
+    this.garageLastDragYaw = this.input.orbitYaw;
+    this.garageIdleTime = 0;
+
+    const carId = this.personalSpec.id;
+    const equipped = saveManager.getEquipped(carId);
+    this.garagePreviewLoadout = { ...equipped };
+    this.vehicleModel?.applyCustomization?.(equipped, this.damageState?.total || 0);
+    this.hud.openGarageUI?.(this.personalSpec.name, equipped, saveManager.getUnlocked(carId), this.missions.cash);
+    this.sound.playBumpThud(0.28);
+  }
+
+  closeGarage() {
+    if (!this.inGarage) return;
+    this.inGarage = false;
+    this.garagePreviewLoadout = null;
+
+    // Discard any unbought preview and restore equipped loadout
+    const carId = this.personalSpec.id;
+    const equipped = saveManager.getEquipped(carId);
+    this.vehicleModel?.applyCustomization?.(equipped, this.damageState?.total || 0);
+    this.hud.closeGarageUI?.();
+
+    // Place car cleanly outward onto NH-53 northbound lane — zero wall collision!
+    const cg = WORLD_CONFIG.landmarks.customGarage;
+    const gh = sampleHeight(cg.exitX, cg.exitZ, false);
+    this.physics.x = cg.exitX;
+    this.physics.z = cg.exitZ;
+    this.physics.yaw = cg.exitYaw;
+    this.physics.y = gh + this.physics.d.rideHeight + 0.14;
+    this.physics.vx = 0;
+    this.physics.vz = 0;
+    this.physics.vy = 0;
+    this.physics.yawRate = 0;
+    this.physics.wheelHeights = [gh, gh, gh, gh];
+    this.snapCamera();
+    this.sound.playBumpThud(0.32);
+  }
+
+  restoreGaragePreview() {
+    if (!this.inGarage) return;
+    const equipped = saveManager.getEquipped(this.personalSpec.id);
+    this.garagePreviewLoadout = { ...equipped };
+    this.vehicleModel?.applyCustomization?.(equipped, this.damageState?.total || 0);
+  }
+
+  previewGarageItem(category, itemId) {
+    if (!this.inGarage) return;
+    const equipped = saveManager.getEquipped(this.personalSpec.id);
+    this.garagePreviewLoadout = { ...equipped, [category]: itemId };
+    this.vehicleModel?.applyCustomization?.(this.garagePreviewLoadout, this.damageState?.total || 0);
+    this.garageIdleTime = 0;
+  }
+
+  handleGarageAction(category, itemId) {
+    if (!this.inGarage) return;
+    const carId = this.personalSpec.id;
+    const item = getGarageItem(category, itemId);
+    if (!item) return;
+    const key = makeItemKey(category, itemId);
+    const alreadyOwned = item.price === 0 || saveManager.isUnlocked(carId, key);
+    const equipped = saveManager.getEquipped(carId);
+
+    if (equipped[category] === itemId) {
+      this.hud.showGarageNotice?.('Already equipped on this car!', false);
+      return;
+    }
+
+    if (alreadyOwned) {
+      const nextEq = saveManager.equipItem(carId, category, itemId);
+      this.garagePreviewLoadout = { ...nextEq };
+      this.vehicleModel?.applyCustomization?.(nextEq, this.damageState?.total || 0);
+      this.hud.renderGarageUI?.(nextEq, saveManager.getUnlocked(carId), this.missions.cash);
+      this.hud.flashGarageConfirm?.(`✓ ${item.name} equipped!`);
+      this.sound.playBumpThud(0.24);
+      return;
+    }
+
+    if (this.missions.cash < item.price) {
+      const need = item.price - this.missions.cash;
+      this.hud.showGarageNotice?.(`Need ${formatINR(need)} more`, true);
+      this.sound.playBumpThud(0.18);
+      return;
+    }
+
+    this.missions.spendCash(item.price);
+    saveManager.unlockItem(carId, key);
+    const nextEq = saveManager.equipItem(carId, category, itemId);
+    this.garagePreviewLoadout = { ...nextEq };
+    this.vehicleModel?.applyCustomization?.(nextEq, this.damageState?.total || 0);
+    this.hud.renderGarageUI?.(nextEq, saveManager.getUnlocked(carId), this.missions.cash);
+    this.hud.flashGarageConfirm?.(`✓ Bought & Equipped ${item.name}!`);
+    this.sound.playStuntChime();
+  }
+
+  resetAllProgress() {
+    if (this.inGarage) {
+      this.inGarage = false;
+      this.hud.closeGarageUI?.();
+    }
+    this.clearWaterDamageState();
+    this.missions?.cancelMission?.();
+    this.police?.clearAll?.();
+    saveManager.resetAll();
+    this.missions.setCashDirect(5000);
+    this.timeModeIdx = 0;
+    this.isNight = false;
+    this.world.setTimeMode('day');
+    this.hud.setTimeLabel?.('day');
+    this.damageState = { front: 0, rear: 0, left: 0, right: 0, total: 0 };
+    if (this.activeTrafficVehicle) {
+      this.traffic.parkVehicle(this.activeTrafficVehicle, this.physics);
+      this.activeTrafficVehicle = null;
+    }
+    if (this.player.active) {
+      this.player.enterCar();
+      this.hud.setOnFootMode(false);
+    }
+    this.personalCarPos = null;
+    const stockSpec = VEHICLES[0];
+    this.personalSpec = stockSpec;
+    this.physics.setVehicle(stockSpec, true);
+    this.spawnVehicleMesh(stockSpec);
+    this.hud.setActiveVehicle(stockSpec);
+    this.snapCamera();
+    this.hud.showBanner('PROGRESS RESET', 'All cars stock • Wallet set to ₹ 5,000', '', 2600);
+    this.sound.playBumpThud(0.3);
   }
 
   restAtHome() {
@@ -464,6 +643,7 @@ class BharatDriveGame {
     }
     this.damageState = { front: 0, rear: 0, left: 0, right: 0, total: 0 };
     this.physics.setVehicle(spec, false);
+    saveManager.setSelectedCarId(spec.id);
     this.spawnVehicleMesh(spec);
     this.hud.setActiveVehicle(spec);
     this.sound.playBumpThud(0.45);
@@ -507,6 +687,7 @@ class BharatDriveGame {
   }
 
   toggleExitCar() {
+    if (this.inGarage) return;
     this.sound.init();
     if (!this.player.active) {
       // Stop gently & exit whichever vehicle the player is driving (car, truck, bus, or auto!)
@@ -794,6 +975,7 @@ class BharatDriveGame {
     this.clearWaterDamageState();
     // Safe drivable arrival points facing straight into each landmark!
     const safeSpots = {
+      customGarage: { x: 162, z: -90, yaw: -Math.PI * 0.5 }, // Facing straight into open Vyara Custom Garage bay!
       beach: { x: -10, z: -295, yaw: Math.PI - 0.58 },     // Diagonal coastal vista showing shacks, palms, sand & waves!
       gamHome: { x: 235, z: 206, yaw: 0.45 },             // Safe House courtyard facing cozy Kacha Ghar & door!
       city: { x: -24, z: 118, yaw: Math.PI * 0.5 },       // Sai Mall & Tower Rd facing all 8 Vyara shops
@@ -848,7 +1030,7 @@ class BharatDriveGame {
     );
   }
 
-  syncVehicleVisuals() {
+  syncVehicleVisuals(dt = 0.016) {
     const p = this.physics;
     const m = this.vehicleModel;
     if (!m) return;
@@ -859,22 +1041,30 @@ class BharatDriveGame {
         const pp = this.personalCarPos;
         m.root.position.set(pp.x, 0, pp.z);
         m.root.rotation.set(0, pp.yaw, 0);
-        m.body.position.set(0, pp.y, 0);
+        m.body.position.set(0, pp.y + (m.currentStanceY || 0), 0);
         m.body.rotation.order = 'ZYX';
         m.body.rotation.set(pp.pitch || 0, 0, pp.roll || 0);
+        m.updateUnderglow?.(performance.now() * 0.001, pp.y - (p.d?.rideHeight || 0.4));
       }
       return;
     }
+
+    // Smoothly lerp body stance height offset (wheels stay firmly grounded on road/hills/sand!)
+    const targetStance = m.targetStanceY || 0;
+    m.currentStanceY = (m.currentStanceY || 0) + (targetStance - (m.currentStanceY || 0)) * (1 - Math.exp(-dt * 8.5));
 
     // Position root at vehicle world XZ & average ground elevation
     const groundAvg = (p.wheelHeights[0] + p.wheelHeights[1] + p.wheelHeights[2] + p.wheelHeights[3]) * 0.25;
     m.root.position.set(p.x, 0, p.z);
     m.root.rotation.set(0, p.yaw, 0);
 
-    // Body moves independently with suspension height, pitch (dive/squat), and roll!
-    m.body.position.set(0, p.y, 0);
+    // Body moves independently with suspension height, stance offset, pitch (dive/squat), and roll!
+    m.body.position.set(0, p.y + m.currentStanceY, 0);
     m.body.rotation.order = 'ZYX';
     m.body.rotation.set(p.bodyPitch, 0, p.bodyRoll);
+
+    // Underglow additive radial neon hugs terrain smoothly directly beneath chassis
+    m.updateUnderglow?.(performance.now() * 0.001, groundAvg);
 
     // Contact shadow hugs terrain directly beneath car
     m.contactShadow.position.y = groundAvg + 0.08;
@@ -948,6 +1138,47 @@ class BharatDriveGame {
   }
 
   updateCamera(dt) {
+    // Dedicated 360° showroom orbit camera while inside Vyara Custom Garage!
+    if (this.inGarage) {
+      const p = this.physics;
+      if (this.input.dragging || Math.abs(this.input.orbitYaw - this.garageLastDragYaw) > 0.002) {
+        this.garageIdleTime = 0;
+        this.garageLastDragYaw = this.input.orbitYaw;
+      } else {
+        this.garageIdleTime += dt;
+        if (this.garageIdleTime > 1.6) {
+          this.input.orbitYaw += dt * 0.28;
+          this.garageLastDragYaw = this.input.orbitYaw;
+        }
+      }
+      const oy = this.input.orbitYaw;
+      const op = Math.max(0.08, Math.min(0.68, this.input.orbitPitch));
+      const d = Math.max(5.2, Math.min(9.0, this.garageOrbitDist));
+      const isPortrait = window.innerHeight > window.innerWidth;
+      const lookX = p.x;
+      const lookY = p.y + (this.personalSpec.id === 'thar' ? 0.55 : 0.35) + (isPortrait ? -0.55 : 0.12);
+      const lookZ = p.z;
+      const desiredPos = new THREE.Vector3(
+        lookX + Math.sin(oy) * Math.cos(op) * d,
+        Math.max(p.y + 0.45, Math.min(p.y + 3.8, lookY + Math.sin(op) * d)),
+        lookZ + Math.cos(oy) * Math.cos(op) * d
+      );
+      const sideShift = isPortrait ? 0 : 1.05;
+      const camRightX = Math.cos(oy);
+      const camRightZ = -Math.sin(oy);
+      const desiredLook = new THREE.Vector3(
+        lookX + camRightX * sideShift,
+        lookY,
+        lookZ + camRightZ * sideShift
+      );
+      const smooth = 1 - Math.exp(-dt * 9.0);
+      this.camPos.lerp(desiredPos, smooth);
+      this.camLook.lerp(desiredLook, smooth);
+      this.camera.position.copy(this.camPos);
+      this.camera.lookAt(this.camLook);
+      return;
+    }
+
     const mode = CAMERA_MODES[this.cameraModeIdx];
 
     if (this.player.active) {
@@ -1053,7 +1284,8 @@ class BharatDriveGame {
     if (this.obstacleBumpCooldown > 0) this.obstacleBumpCooldown = Math.max(0, this.obstacleBumpCooldown - dt);
     const rainFactor = this.world.rainFactor || 0;
     const isBusted = !!this.police?.bustedActive;
-    const activeInput = isBusted ? { gas: false, brake: false, left: false, right: false, handbrake: true, horn: false, sprint: false, jump: false } : this.input.state;
+    const lockDrive = isBusted || this.inGarage;
+    const activeInput = lockDrive ? { gas: false, brake: false, left: false, right: false, handbrake: true, horn: false, sprint: false, jump: false } : this.input.state;
     if (this.player.active) {
       // Keep parked active vehicle settled on handbrake
       this.physics.update(dt, { gas: false, brake: false, left: false, right: false, handbrake: true }, rainFactor);
@@ -1149,16 +1381,22 @@ class BharatDriveGame {
       }
     }
     const sh = WORLD_CONFIG.landmarks.safeHouse;
-    this.nearSafeHouse = !!(sh && !this.isResting && Math.hypot(fxCheck - sh.doorX, fzCheck - sh.doorZ) < (this.player.active ? 5.2 : 8.5));
+    this.nearSafeHouse = !!(sh && !this.isResting && !this.inGarage && Math.hypot(fxCheck - sh.doorX, fzCheck - sh.doorZ) < (this.player.active ? 5.2 : 8.5));
+
+    // Check if player drove into Vyara Custom Garage cyan marker ring at low speed (< ~15 km/h)
+    const cg = WORLD_CONFIG.landmarks.customGarage;
+    const speedKmh = Math.abs(this.physics.speed) * 3.6;
+    this.nearGarage = !!(cg && !this.player.active && !this.inGarage && Math.hypot(fxCheck - cg.markerX, fzCheck - cg.markerZ) < 6.0 && speedKmh < 15);
+    this.hud.setGaragePromptVisible?.(this.nearGarage);
 
     // Visual sync
-    this.syncVehicleVisuals();
+    this.syncVehicleVisuals(dt);
     if (!this.activeTrafficVehicle && this.vehicleModel?.body.userData.twistZ) {
       this.vehicleModel.body.rotation.z += this.vehicleModel.body.userData.twistZ;
     }
     const focusPos = this.player.active ? this.player : this.physics;
     this.missions?.update(dt, focusPos, this.player.active ? 0 : this.physics.speed, this.player.active);
-    this.world.update(dt, focusPos, !this.player.active);
+    this.world.update(dt, focusPos, !this.player.active, this.inGarage);
     this.envManager?.updateLighting(this.world.nightFactor, this.world.rainFactor);
     if (this.world?.fog?.color) {
       this.renderer.setClearColor(this.world.fog.color, 1);
