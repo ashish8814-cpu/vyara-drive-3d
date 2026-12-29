@@ -234,13 +234,25 @@ export class VehiclePhysics {
     }
     this.surface = domSurf;
 
-    // Terrain pitch & roll targets (exact ground slope!)
+    // Terrain pitch & roll targets (exact 4-wheel surface plane slope!)
     const frontH = (wheelGrounds[0] + wheelGrounds[1]) * 0.5;
     const rearH = (wheelGrounds[2] + wheelGrounds[3]) * 0.5;
     const leftH = (wheelGrounds[0] + wheelGrounds[2]) * 0.5;
     const rightH = (wheelGrounds[1] + wheelGrounds[3]) * 0.5;
-    const terrainPitch = -Math.atan2(frontH - rearH, d.wheelBase);
-    const terrainRoll = Math.atan2(leftH - rightH, d.trackWidth);
+    const maxWheelH = Math.max(wheelGrounds[0], wheelGrounds[1], wheelGrounds[2], wheelGrounds[3]);
+    const centerGroundSample = collisionWorld
+      ? collisionWorld.resolveDriveSurface(this.x, this.z, this.y, vehHeight)
+      : sampleSurface(this.x, this.z);
+    const centerGroundH = centerGroundSample.height;
+    const terrainPitch = clamp(-Math.atan2(frontH - rearH, d.wheelBase), -0.68, 0.68);
+    const terrainRoll = clamp(Math.atan2(leftH - rightH, d.trackWidth), -0.68, 0.68);
+
+    // Highest supported contact plane prevents uphill side/bumper from burying inside convex hill crests or steep slopes!
+    const supportPlaneH = Math.max(
+      avgGroundH,
+      centerGroundH,
+      maxWheelH - Math.min(d.trackWidth, d.wheelBase) * 0.34
+    );
 
     // Vertical integration with gravity & bumpstop clearance safety
     const gravity = 9.81;
@@ -249,16 +261,29 @@ export class VehiclePhysics {
     this.vy += netAy * dt;
     this.y += this.vy * dt;
 
-    // Soft bumpstop prevents chassis bottoming out or ever getting stuck on Indian speed breakers!
+    // Soft bumpstop prevents chassis bottoming out or ever sinking into steep hillside triangles!
     const minBodyY = p.meshGroundAnchored
-      ? avgGroundH - 0.02
-      : avgGroundH + Math.max(0.14, d.rideHeight * 0.58);
+      ? supportPlaneH + 0.02
+      : supportPlaneH + Math.max(0.18, d.rideHeight * 0.68);
     if (this.y < minBodyY) {
       if (prevVy < -2.4) {
         hitBumpStrength = Math.max(hitBumpStrength, Math.min(1, (-prevVy - 2.0) * 0.18));
       }
       this.y = minBodyY;
       this.vy = Math.max(0, this.vy * -0.16);
+    }
+
+    // Realistic gravity slide-down on absurdly steep cliffs (> ~34° slope) so cars don't climb/clip vertical ridges!
+    const slopeGradX = ((frontH - rearH) / d.wheelBase) * fwdX + ((leftH - rightH) / d.trackWidth) * (-rightX);
+    const slopeGradZ = ((frontH - rearH) / d.wheelBase) * fwdZ + ((leftH - rightH) / d.trackWidth) * (-rightZ);
+    const slopeMag = Math.hypot(slopeGradX, slopeGradZ);
+    if (groundedCount > 0 && slopeMag > 0.66) {
+      const slideForce = Math.min(16.0, (slopeMag - 0.62) * 18.0) * dt;
+      const gInv = 1 / slopeMag;
+      this.vx -= slopeGradX * gInv * slideForce;
+      this.vz -= slopeGradZ * gInv * slideForce;
+      vFwd = this.vx * fwdX + this.vz * fwdZ;
+      vLat = this.vx * rightX + this.vz * rightZ;
     }
 
     // Gentle realistic upward hop when blasting over steep speed breakers at high speed
@@ -490,11 +515,11 @@ export class VehiclePhysics {
     const rollStiff = 15000 / Math.max(8000, p.antiRoll);
     const targetRoll = terrainRoll + latG * 0.068 * rollStiff;
 
-    // Critically-damped spring for smooth realistic body motion
-    this.pitchVel += (targetPitch - this.bodyPitch) * 62 * dt - this.pitchVel * 10.5 * dt;
-    this.rollVel += (targetRoll - this.bodyRoll) * 58 * dt - this.rollVel * 9.8 * dt;
-    this.bodyPitch = clamp(this.bodyPitch + this.pitchVel * dt, -0.38, 0.38);
-    this.bodyRoll = clamp(this.bodyRoll + this.rollVel * dt, -0.36, 0.36);
+    // Critically-damped spring for smooth realistic body motion (allows full steep hillside tilt!)
+    this.pitchVel += (targetPitch - this.bodyPitch) * 68 * dt - this.pitchVel * 11.2 * dt;
+    this.rollVel += (targetRoll - this.bodyRoll) * 64 * dt - this.rollVel * 10.6 * dt;
+    this.bodyPitch = clamp(this.bodyPitch + this.pitchVel * dt, -0.68, 0.68);
+    this.bodyRoll = clamp(this.bodyRoll + this.rollVel * dt, -0.68, 0.68);
 
     // Automatic transmission gear & RPM curve
     const absSpd = Math.abs(vFwd);

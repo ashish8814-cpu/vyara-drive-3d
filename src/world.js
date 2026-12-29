@@ -6,6 +6,7 @@ import {
   sampleSurface,
   getHighwayBaseHeight,
   getHighwayInfo,
+  registerTerrainGrid,
   SMOOTH_DIRT_MAIN,
   SMOOTH_DIRT_SPUR,
   SMOOTH_GHAT_ROAD,
@@ -551,6 +552,7 @@ export class MiniIndiaWorld {
 
     const pos = geo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
+    const heightData = new Float32Array(pos.count);
     const col = new THREE.Color();
 
     for (let i = 0; i < pos.count; i++) {
@@ -558,6 +560,7 @@ export class MiniIndiaWorld {
       const z = pos.getZ(i);
       const info = sampleSurface(x, z, false);
       pos.setY(i, info.height);
+      heightData[i] = info.height;
 
       // Vertex tinting for rich Indian plains / red soil / lush Western Ghats
       if (info.height > 26) {
@@ -579,6 +582,9 @@ export class MiniIndiaWorld {
       colors[i * 3 + 1] = col.g;
       colors[i * 3 + 2] = col.b;
     }
+
+    // Register exact rendered mesh vertices so physics & boulder grounding match triangles to 0.000m!
+    registerTerrainGrid(size, terrainSegments, heightData);
 
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
@@ -1500,8 +1506,10 @@ export class MiniIndiaWorld {
       this.scene.add(stone);
     });
 
-    // --- BOULDERS & SHRUBS (Instanced near dirt trail & hills, NEVER on roads!) ---
+    // --- BOULDERS & SHRUBS (Grounded cleanly via 5-point edge sampling, exact world-radius rock colliders!) ---
     const rockGeo = new THREE.DodecahedronGeometry(1.1, 0);
+    rockGeo.computeBoundingSphere();
+    const rockGeoR = rockGeo.boundingSphere ? rockGeo.boundingSphere.radius : 1.1;
     const rockMat = new THREE.MeshStandardMaterial({ color: 0x7c6855, roughness: 0.94 });
     const rocks = new THREE.InstancedMesh(rockGeo, rockMat, 70);
     let ri = 0;
@@ -1510,13 +1518,34 @@ export class MiniIndiaWorld {
       const z = (rand() - 0.5) * 440;
       const info = sampleSurface(x, z);
       if (info.surface !== 'grass' || info.roadDist < 15.5 || info.ghatDist < 12.5) continue;
-      dummy.position.set(x, info.height + 0.25, z);
-      dummy.rotation.set(rand() * 2, rand() * 3, rand() * 2);
       const sx = 0.6 + rand() * 1.4;
-      dummy.scale.set(sx, sx * (0.55 + rand() * 0.45), sx * (0.7 + rand() * 0.5));
+      const sy = sx * (0.55 + rand() * 0.45);
+      const sz = sx * (0.7 + rand() * 0.5);
+      const worldR = rockGeoR * Math.max(sx, sz) * 0.88;
+      // Sample exact barycentric terrain height at center + 4 edge offsets so ZERO boulders float on steep hills!
+      const minEdgeY = Math.min(
+        sampleHeight(x, z, false),
+        sampleHeight(x + worldR, z, false),
+        sampleHeight(x - worldR, z, false),
+        sampleHeight(x, z + worldR, false),
+        sampleHeight(x, z - worldR, false)
+      );
+      const halfY = rockGeoR * sy;
+      dummy.position.set(x, minEdgeY + halfY * 0.36, z); // Embedded ~32% down into lowest slope edge!
+      dummy.rotation.set(rand() * 2, rand() * 3, rand() * 2);
+      dummy.scale.set(sx, sy, sz);
       dummy.updateMatrix();
       rocks.setMatrixAt(ri++, dummy.matrix);
-      this.colliders.push({ type: 'circle', x, z, r: sx * 0.88 });
+      this.colliders.push({
+        type: 'circle',
+        x,
+        z,
+        r: worldR,
+        minY: minEdgeY - 2.0,
+        maxY: minEdgeY + halfY * 1.45,
+        category: 'rock',
+        label: 'hill_boulder',
+      });
     }
     rocks.count = ri;
     this.scene.add(rocks);

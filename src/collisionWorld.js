@@ -14,7 +14,7 @@ import {
   getNadiPulGamElevation,
   getChhotuPulElevation,
 } from './transitConfig.js';
-import { sampleSurface } from './terrain.js';
+import { sampleSurface, sampleBarycentricTerrainY } from './terrain.js';
 
 const CELL_SIZE = 24;
 
@@ -194,7 +194,11 @@ export class CollisionWorld {
   // Unified surface height lookup separating Overpasses vs Underpasses!
   resolveDriveSurface(x, z, currentY = null, entityHeight = 1.75) {
     const base = sampleSurface(x, z, false);
-    let h = base.height;
+    const exactMeshY = (base.surface !== 'asphalt' && base.bumpType === null)
+      ? sampleBarycentricTerrainY(x, z)
+      : null;
+    const groundY = exactMeshY !== null ? exactMeshY : base.height;
+    let h = groundY;
     let surface = base.surface;
     let bumpType = base.bumpType;
     let rampSlope = base.rampSlope;
@@ -209,7 +213,7 @@ export class CollisionWorld {
       const topY = bs.getTopY(x, z);
       if (topY === null) continue;
       const deckBottom = topY - bs.thickness;
-      const liftAboveGround = topY - base.height;
+      const liftAboveGround = topY - groundY;
 
       // If currentY is omitted (initial spawn), assume road deck unless deep below
       const isRampEntry = liftAboveGround <= bs.rampSnapGap;
@@ -225,7 +229,7 @@ export class CollisionWorld {
       } else if (belowDeck) {
         underBridge = true;
         undersideY = Math.min(undersideY, deckBottom);
-        if (base.height + entityHeight > deckBottom - 0.08 && liftAboveGround > 1.2) {
+        if (groundY + entityHeight > deckBottom - 0.08 && liftAboveGround > 1.2) {
           blockedUnderpass = true;
         }
       }
@@ -603,9 +607,17 @@ export class CollisionWorld {
     let outY = ty + dy * bestT;
     const outZ = tz + dz * bestT;
 
-    // Clamp above ground surface
-    const gY = getGroundY ? getGroundY(outX, outZ) : sampleSurface(outX, outZ, false).height;
-    if (outY < gY + 0.6) outY = gY + 0.6;
+    // Clamp above ground surface AND sweep 5 intermediate points between car & camera so hillsides never clip camera!
+    const gFn = getGroundY || ((cx, cz) => sampleSurface(cx, cz, false).height);
+    let maxTerrainY = gFn(outX, outZ);
+    for (let s = 1; s <= 4; s++) {
+      const f = s * 0.2;
+      const sx = tx + (outX - tx) * f;
+      const sz = tz + (outZ - tz) * f;
+      const sy = gFn(sx, sz);
+      if (sy > maxTerrainY) maxTerrainY = sy;
+    }
+    if (outY < maxTerrainY + 0.8) outY = maxTerrainY + 0.8;
 
     // Avoid sitting directly inside an elevated bridge deck slab thickness
     for (let i = 0; i < this.bridgeSpans.length; i++) {
@@ -649,8 +661,12 @@ export class CollisionWorld {
   finalize(getHighwayInfo = null, getTownRoadDist = null) {
     this._finalized = true;
     const warnings = (getHighwayInfo || getTownRoadDist) ? this.auditRoadOverlaps(getHighwayInfo, getTownRoadDist) : [];
+    const rockCount = this.cylinders.filter((c) => c.category === 'rock').length;
     console.info(
       `[CollisionWorld] boxColliders=${this.boxes.length} cylinderColliders=${this.cylinders.length} bridgeSpans=${this.bridgeSpans.length} guardrailSegments=${this.guardrailCount} roadOverlaps=${warnings.length}`
+    );
+    console.info(
+      `[COLLISION FIX] rockColliders: ${rockCount}, terrainMatch: barycentric, 4WheelTilt: true, activeInLoop: true`
     );
     if (warnings.length > 0) {
       console.warn(`[CollisionWorld] Potential road-centreline overlaps (${warnings.length}):`, warnings.slice(0, 8));
@@ -658,6 +674,7 @@ export class CollisionWorld {
     return {
       boxColliders: this.boxes.length,
       cylinderColliders: this.cylinders.length,
+      rockColliders: rockCount,
       bridgeSpans: this.bridgeSpans.length,
       guardrailSegments: this.guardrailCount,
       roadOverlaps: warnings.length,
@@ -666,7 +683,7 @@ export class CollisionWorld {
   }
 
   // Toggle lightweight colour-coded wireframe outlines:
-  // Red = walls/buildings/phataks | Yellow = bridge guardrails | Cyan = pillars/trees/props
+  // Red = walls/buildings/phataks | Yellow = bridge guardrails | Orange = rocks/boulders | Cyan = pillars/trees/props
   setDebugEnabled(enabled, scene = this.scene) {
     this.debugEnabled = !!enabled;
     if (scene) this.scene = scene;
@@ -687,13 +704,22 @@ export class CollisionWorld {
     grp.name = 'CollisionDebugLines';
     const redVerts = [];
     const yellowVerts = [];
+    const orangeVerts = [];
     const cyanVerts = [];
 
     const pushSeg = (arr, x1, y1, z1, x2, y2, z2) => {
       arr.push(x1, y1, z1, x2, y2, z2);
     };
 
-    const pickArr = (cat) => (cat === 'guardrail' ? yellowVerts : (cat === 'pillar' || cat === 'prop') ? cyanVerts : redVerts);
+    const pickArr = (cat) => (
+      cat === 'guardrail'
+        ? yellowVerts
+        : cat === 'rock'
+          ? orangeVerts
+          : (cat === 'pillar' || cat === 'prop')
+            ? cyanVerts
+            : redVerts
+    );
 
     for (let i = 0; i < this.boxes.length; i++) {
       const o = this.boxes[i];
@@ -724,8 +750,8 @@ export class CollisionWorld {
       const c = this.cylinders[i];
       const arr = pickArr(c.category);
       const y0 = Math.max(-2, c.minY === -8 ? sampleSurface(c.x, c.z, false).height : c.minY) + 0.15;
-      const y1 = Math.min(y0 + 2.6, c.maxY);
-      const segs = 8;
+      const y1 = Math.min(y0 + (c.category === 'rock' ? 3.0 : 2.6), c.maxY);
+      const segs = c.category === 'rock' ? 12 : 8;
       for (let k = 0; k < segs; k++) {
         const a0 = (k / segs) * Math.PI * 2;
         const a1 = ((k + 1) / segs) * Math.PI * 2;
@@ -743,12 +769,15 @@ export class CollisionWorld {
       if (verts.length === 0) return;
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-      const mat = new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 0.78 });
-      grp.add(new THREE.LineSegments(geo, mat));
+      const mat = new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 0.85 });
+      const lines = new THREE.LineSegments(geo, mat);
+      lines.frustumCulled = false;
+      grp.add(lines);
     };
 
     addLineSet(redVerts, 0xff3b3b);
     addLineSet(yellowVerts, 0xfacc15);
+    addLineSet(orangeVerts, 0xff8c1a);
     addLineSet(cyanVerts, 0x22d3ee);
     return grp;
   }

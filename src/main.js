@@ -1100,7 +1100,7 @@ class BharatDriveGame {
     if (lbl) lbl.textContent = `Debug Colliders: ${next ? 'ON' : 'OFF'}`;
     this.hud.showBanner(
       next ? 'DEBUG COLLIDERS: ON' : 'DEBUG COLLIDERS: OFF',
-      next ? 'Red: Walls • Yellow: Railings • Cyan: Pillars' : 'Wireframe outlines hidden',
+      next ? 'Red: Walls • Yellow: Railings • Orange: Rocks • Cyan: Pillars' : 'Wireframe outlines hidden',
       next ? 'is-escaped' : '',
       2000
     );
@@ -1150,8 +1150,9 @@ class BharatDriveGame {
     m.root.rotation.set(0, p.yaw, 0);
 
     // Body moves independently with suspension height, stance offset, pitch (dive/squat), and roll!
+    // YXZ order applies longitudinal roll cleanly before lateral pitch — prevents uphill side from burying!
     m.body.position.set(0, p.y + m.currentStanceY, 0);
-    m.body.rotation.order = 'ZYX';
+    m.body.rotation.order = 'YXZ';
     m.body.rotation.set(p.bodyPitch, 0, p.bodyRoll);
 
     // Underglow additive radial neon hugs terrain smoothly directly beneath chassis
@@ -1275,7 +1276,7 @@ class BharatDriveGame {
     const cw = this.world?.collisionWorld;
     const applyCamClip = (tx, ty, tz, outVec) => {
       if (!cw) return;
-      const pulled = cw.resolveCameraPull(tx, ty, tz, outVec.x, outVec.y, outVec.z, (cx, cz) => sampleSurface(cx, cz, false).height);
+      const pulled = cw.resolveCameraPull(tx, ty, tz, outVec.x, outVec.y, outVec.z, (cx, cz) => sampleHeight(cx, cz, false));
       outVec.set(pulled.x, pulled.y, pulled.z);
     };
 

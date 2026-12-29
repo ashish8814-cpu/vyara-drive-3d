@@ -84,17 +84,28 @@ export function buildSaputaraGhatExtras(scene, nightMaterials = [], nightLights 
       const distOut = 9.2 + rand() * 3.8;
       const rxPos = p.x + rx * rockSide * distOut;
       const rzPos = p.z + rz * rockSide * distOut;
-      const rBaseY = sampleHeight(rxPos, rzPos, false);
       const scaleX = 2.4 + rand() * 2.8;
       const scaleY = 2.2 + rand() * 3.4;
       const scaleZ = 2.4 + rand() * 2.6;
+      const rHoriz = Math.max(scaleX, scaleZ) * 0.88;
+      // Sample center + 4 horizontal edges so ZERO boulders float above steep slopes!
+      const minEdgeY = Math.min(
+        sampleHeight(rxPos, rzPos, false),
+        sampleHeight(rxPos + rHoriz, rzPos, false),
+        sampleHeight(rxPos - rHoriz, rzPos, false),
+        sampleHeight(rxPos, rzPos + rHoriz, false),
+        sampleHeight(rxPos, rzPos - rHoriz, false)
+      );
       cliffRocks.push({
         x: rxPos,
-        y: Math.max(rBaseY, py) + scaleY * 0.28 - 0.8,
+        y: minEdgeY + scaleY * 0.36, // Embedded ~32% down into lowest slope edge!
         z: rzPos,
         sx: scaleX,
         sy: scaleY,
         sz: scaleZ,
+        r: rHoriz,
+        minY: minEdgeY - 2.0,
+        maxY: minEdgeY + scaleY * 1.45,
         ry: rand() * Math.PI * 2,
         rx: (rand() - 0.5) * 0.25,
         dark: rand() > 0.5,
@@ -360,7 +371,11 @@ export function buildSaputaraGhatExtras(scene, nightMaterials = [], nightLights 
     type: 'circle',
     x: r.x,
     z: r.z,
-    r: Math.max(1.2, (r.sx + r.sz) * 0.36),
+    r: r.r,
+    minY: r.minY,
+    maxY: r.maxY,
+    category: 'rock',
+    label: 'ghat_cliff_rock',
   }));
   return { guardrailPts, cliffColliders };
 }

@@ -582,12 +582,70 @@ export function sampleSurface(x, z, includeRamps = true) {
   };
 }
 
+// Exact rendered terrain mesh height grid (barycentric interpolation matching PlaneGeometry.rotateX(-PI/2)!)
+// First quad indices verified: [0, 3, 1, 3, 4, 1] -> triangles (a, c, b) and (c, d, b)
+let _terrainGrid = null;
+
+export function registerTerrainGrid(size, segments, heightsFloat32) {
+  _terrainGrid = {
+    size,
+    half: size * 0.5,
+    segments,
+    stride: segments + 1,
+    cell: size / segments,
+    heights: heightsFloat32,
+  };
+}
+
+export function hasBarycentricTerrain() {
+  return _terrainGrid !== null;
+}
+
+export function sampleBarycentricTerrainY(x, z) {
+  const g = _terrainGrid;
+  if (!g) return null;
+  const gx = clamp((x + g.half) / g.cell, 0, g.segments - 1e-5);
+  const gz = clamp((z + g.half) / g.cell, 0, g.segments - 1e-5);
+  const ix = Math.floor(gx);
+  const iz = Math.floor(gz);
+  const fx = gx - ix;
+  const fz = gz - iz;
+
+  const h = g.heights;
+  const iA = iz * g.stride + ix;         // (ix, iz)
+  const iB = iA + 1;                     // (ix+1, iz)
+  const iC = iA + g.stride;              // (ix, iz+1)
+  const iD = iC + 1;                     // (ix+1, iz+1)
+  const yA = h[iA];
+  const yB = h[iB];
+  const yC = h[iC];
+  const yD = h[iD];
+
+  if (fx + fz <= 1.0) {
+    // Upper-left triangle (A, C, B)
+    return yA + fx * (yB - yA) + fz * (yC - yA);
+  }
+  // Lower-right triangle (C, D, B)
+  return yD + (1 - fx) * (yC - yD) + (1 - fz) * (yB - yD);
+}
+
+// Fast exact terrain-aware height query:
+// When barycentric grid is registered, ground/grass/dirt/hill heights match the rendered triangles to 0.000m!
 export function sampleHeight(x, z, includeRamps = true) {
-  return sampleSurface(x, z, includeRamps).height;
+  const base = sampleSurface(x, z, includeRamps);
+  if (_terrainGrid && base.bumpType === null && base.surface !== 'asphalt') {
+    const exactY = sampleBarycentricTerrainY(x, z);
+    if (exactY !== null) return exactY;
+  }
+  return base.height;
 }
 
 // Unified aliases requested for players, AI traffic, and walking NPCs crossing roads & bridges ("pul")
 export function getGroundHeight(x, z) {
+  if (_terrainGrid) {
+    const exactY = sampleBarycentricTerrainY(x, z);
+    if (exactY !== null) return exactY;
+  }
   return sampleSurface(x, z, false).height;
 }
 
