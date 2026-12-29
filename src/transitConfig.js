@@ -156,18 +156,18 @@ export const CHOWK_ROUNDABOUT = {
 };
 
 // City Flyover / Road Overbridge ("ROB Pul") lifting City–Bus Stand–Station Blvd
-// cleanly OVER the ground railway track at x=111.4, z=118!
-// Headroom underneath deck at x=111.4 is ~5.45m (plenty for WAP-7 loco & tall trucks/buses).
+// cleanly OVER the ground railway track & 25 kV AC OHE catenary at x=111.4, z=118!
+// Deck Y = 9.15m, soffit Y ≈ 8.37m, rail top ≈ 0.67m -> 7.70m headroom (≥ 7.6m required!).
 export const ROB_FLYOVER = {
   id: 'rob_pul',
   name: 'Vyara ROB Flyover',
   z: 118,
-  xStart: 64,
-  xEnd: 158,
-  xFlatStart: 96,
-  xFlatEnd: 126,
+  xStart: 56,
+  xEnd: 166,
+  xFlatStart: 94,
+  xFlatEnd: 128,
   halfWidth: 4.6, // 9.2m wide 2-lane elevated deck
-  deckY: 6.25,
+  deckY: 9.15,
 };
 
 // Village–City River Bridge ("Nadi Pul") connecting Peaceful Gam to Vyara City/NH-53
@@ -512,17 +512,36 @@ export const TOWN_SPEED_BREAKERS = [
 ];
 
 // ============================================================================
-// 3. GROUND INDIAN RAILWAYS LOOP (~1,352m), 4 STATIONS & 2 PHATAK CROSSINGS
+// 3. EXPANDED INDIAN RAILWAYS BROAD-GAUGE LOOP (~1,604m), DOUBLE TRACK, 5 STATIONS & 5 PHATAKS
 // ============================================================================
+export const RAIL_OHE = {
+  contactOffsetY: 5.4,   // 25 kV AC lower contact wire above rail top (pantograph collector rides here!)
+  catenaryOffsetY: 6.3,  // Upper messenger/catenary wire above rail top
+  mastSpacing: 38,       // H-beam OHE mast spacing along single-track sections
+  dropperSpacing: 9.5,   // Vertical dropper wires linking catenary -> contact wire
+  phatakCloseDist: 110,  // Auto-close boom barriers when any coach is within 110m
+  staggerAmp: 0.16,      // Subtle authentic zig-zag contact wire stagger across collector carbon strip
+};
+
+// Double-track passing section (+4.8m east centre-to-centre) running through Vyara Junction!
+export const DOUBLE_TRACK_SECTION = {
+  xMain: 111.4,
+  spacing: 4.8,
+  zStart: -26,
+  zEnd: 78,
+  turnoutLen: 18,
+};
+
 const RAIL_CTRL = [
-  { x: 111.4, z: 26 },   // 1. Vyara Junction (straight N-S)
-  { x: 111.4, z: -22 },
-  { x: 129, z: -86 },    // Clean gap between Market & Custom Garage
-  { x: 118, z: -144 },
-  { x: 62, z: -162 },
-  { x: -12, z: -162 },
-  { x: -92, z: -158 },
-  { x: -136, z: -124 },  // 4. Songadh Road Station
+  { x: 111.4, z: 26 },   // 1. Vyara Junction (straight N-S double-track z=-26..+78!)
+  { x: 111.4, z: -28 },
+  { x: 129, z: -86 },    // Clean gap between Surti/DNC Market & Custom Garage
+  { x: 118, z: -148 },
+  { x: 64, z: -166 },
+  { x: 10, z: -166 },    // 5. Coastal / East View Halt (wide-open north straight facing Beach approach!)
+  { x: -12, z: -166 },
+  { x: -92, z: -160 },
+  { x: -136, z: -124 },  // 4. Songadh Road Station (near Hill/Ghat foot)
   { x: -152, z: -56 },
   { x: -152, z: 8 },     // 2. Bardoli Halt
   { x: -150, z: 86 },
@@ -530,14 +549,19 @@ const RAIL_CTRL = [
   { x: -62, z: 166 },
   { x: -2, z: 158 },
   { x: 54, z: 168 },     // Steel Truss Railway Bridge across Nadi River!
-  { x: 54, z: 210 },     // Phatak #1 — NH-53 South straightaway level crossing!
-  { x: 74, z: 246 },
-  { x: 140, z: 248 },
-  { x: 188, z: 232 },    // 3. Peaceful Gam Halt
-  { x: 184, z: 198 },
-  { x: 146, z: 176 },    // Phatak #2 — NH-53 SE curve level crossing!
-  { x: 122, z: 132 },    // Passes UNDER Vyara ROB Flyover (5.4m headroom!)
-  { x: 111.4, z: 80 },
+  { x: 54, z: 210 },     // Phatak #1 — NH-53 South straightaway!
+  { x: 76, z: 248 },
+  { x: 142, z: 254 },
+  { x: 196, z: 240 },    // 3. Peaceful Gam Halt
+  { x: 256, z: 248 },    // Outer Farm / Greenfield straight!
+  { x: 294, z: 214 },
+  { x: 292, z: 156 },
+  { x: 246, z: 144 },    // Stays cleanly south of ROB service road (z=132)!
+  { x: 174, z: 146 },    // Phatak #2 — NH-53 East (near Gam entry)!
+  { x: 132, z: 152 },
+  { x: 111.4, z: 142 },  // Turns straight north perpendicular under ROB Flyover!
+  { x: 111.4, z: 118 },  // Perpendicular UNDER Vyara ROB Flyover (deckY=8.85m, >=7.6m headroom!)
+  { x: 111.4, z: 78 },
 ];
 
 export const RAIL_LOOP = buildClosedCatmullRom(RAIL_CTRL, 10);
@@ -545,10 +569,11 @@ export const RAIL_TABLE = buildArcLengthTable(RAIL_LOOP, true);
 export const RAIL_BRIDGE = { x: 54, z: 168, deckY: 1.65, halfSpan: 17.5 };
 
 export const RAILWAY_STATIONS = [
-  { id: 'vyara_jct', name: 'Vyara Junction', guName: 'વ્યારા જં.', code: 'VYA • 394650', tag: 'R:Vyara', x: 111.4, z: 26, side: -1, isMajor: true, length: 44, dwellSec: 11 },
-  { id: 'bardoli_halt', name: 'Bardoli Halt', guName: 'બારડોલી', code: 'BIY • HALT', tag: 'R:Bardoli', x: -152, z: 8, side: 1, isMajor: false, length: 28, dwellSec: 9 },
-  { id: 'gam_halt', name: 'Peaceful Gam Halt', guName: 'ગામ હોલ્ટ', code: 'PGM • HALT', tag: 'R:Gam', x: 188, z: 232, side: 1, isMajor: false, length: 26, dwellSec: 9 },
-  { id: 'songadh_rd', name: 'Songadh Road Station', guName: 'સોનગઢ રોડ', code: 'SGD • RD', tag: 'R:Songadh', x: -136, z: -124, side: 1, isMajor: false, length: 30, dwellSec: 10 },
+  { id: 'vyara_jct', name: 'Vyara Junction', guName: 'વ્યારા જં.', code: 'VYA • 394650', tag: 'R:Vyara', x: 111.4, z: 26, side: 1, isMajor: true, length: 50, dwellSec: 10 },
+  { id: 'coastal_east_halt', name: 'Coastal / East View Halt', guName: 'કોસ્ટલ વ્યૂ', code: 'CEV • HALT', tag: 'R:Coast', x: 10, z: -166, side: 1, isMajor: false, length: 28, dwellSec: 8 },
+  { id: 'songadh_rd', name: 'Songadh Road Station', guName: 'સોનગઢ રોડ', code: 'SGD • RD', tag: 'R:Songadh', x: -136, z: -124, side: 1, isMajor: false, length: 30, dwellSec: 9 },
+  { id: 'bardoli_halt', name: 'Bardoli Halt', guName: 'બારડોલી', code: 'BIY • HALT', tag: 'R:Bardoli', x: -152, z: 8, side: 1, isMajor: false, length: 28, dwellSec: 8 },
+  { id: 'gam_halt', name: 'Peaceful Gam Halt', guName: 'ગામ હોલ્ટ', code: 'PGM • HALT', tag: 'R:Gam', x: 196, z: 240, side: 1, isMajor: false, length: 28, dwellSec: 9 },
 ];
 
 RAILWAY_STATIONS.forEach((st) => {
@@ -560,8 +585,11 @@ RAILWAY_STATIONS.forEach((st) => {
 });
 
 export const PHATAKS = [
-  { id: 'phatak_south', name: 'NH-53 South Phatak', x: 54, z: 210, roadDirX: 1, roadDirZ: 0 },
-  { id: 'phatak_se', name: 'NH-53 SE Curve Phatak', x: 146, z: 176, roadDirX: 0.707, roadDirZ: -0.707 },
+  { id: 'phatak_south', name: 'NH-53 South Phatak', x: 54, z: 210, roadDirX: 1, roadDirZ: 0, roadWidth: 16.5 },
+  { id: 'phatak_se', name: 'NH-53 East / Gam Phatak', x: 170, z: 146, roadDirX: 0.707, roadDirZ: 0.707, roadWidth: 15.5 },
+  { id: 'phatak_north', name: 'Pump Road Phatak', x: 42.1, z: -166.5, roadDirX: 0, roadDirZ: 1, roadWidth: 9.8 },
+  { id: 'phatak_market', name: 'Market Cross Phatak', x: 118.4, z: -50.5, roadDirX: 1, roadDirZ: 0, roadWidth: 8.8 },
+  { id: 'phatak_west', name: 'Kanpura Ring Phatak', x: -153.2, z: -37.0, roadDirX: 0.45, roadDirZ: 0.89, roadWidth: 9.2 },
 ];
 PHATAKS.forEach((ph) => {
   const hit = findClosestSplineS(RAIL_LOOP, RAIL_TABLE.cum, RAIL_TABLE.total, ph.x, ph.z);

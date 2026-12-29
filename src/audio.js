@@ -936,4 +936,78 @@ export class SoundEngine {
     o.start(now);
     o.stop(now + 0.58);
   }
+
+  // Subtle 25 kV AC electric loco traction inverter hum when player is within ~90m
+  playElectricTrainHum(dist = 40, speedRatio = 0.7) {
+    if (!this.initialized || !this.ctx || this.muted || this.ctx.state !== 'running') return;
+    if (dist > 95 || speedRatio < 0.08) return;
+    const now = this.ctx.currentTime;
+    const prox = Math.pow(Math.max(0, 1 - dist / 95), 1.25);
+    const vol = Math.min(0.09, Math.max(0.006, prox * 0.08 * Math.max(0.3, speedRatio)));
+    const fBase = 78 + speedRatio * 140;
+    [fBase, fBase * 2.01].forEach((f, idx) => {
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      const lp = this.ctx.createBiquadFilter();
+      o.type = idx === 0 ? 'triangle' : 'sine';
+      o.frequency.setValueAtTime(f, now);
+      o.frequency.linearRampToValueAtTime(f * 1.03, now + 0.42);
+      lp.type = 'lowpass';
+      lp.frequency.value = 520;
+      const gScale = idx === 0 ? 0.75 : 0.25;
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(vol * gScale, now + 0.07);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+      o.connect(lp);
+      lp.connect(g);
+      g.connect(this.bus);
+      o.start(now);
+      o.stop(now + 0.5);
+    });
+  }
+
+  // Rhythmic Indian Railways "dhadak-dhadak" rail-joint click-clack sound within ~90m
+  playRailClickClack(dist = 35, speedRatio = 0.8) {
+    if (!this.initialized || !this.ctx || this.muted || this.ctx.state !== 'running' || !this.noiseBuf) return;
+    if (dist > 92 || speedRatio < 0.14) return;
+    const now = this.ctx.currentTime;
+    const prox = Math.pow(Math.max(0, 1 - dist / 92), 1.2);
+    const vol = Math.min(0.11, Math.max(0.01, prox * 0.1 * speedRatio));
+    [0, 0.11].forEach((offset, i) => {
+      const t = now + offset;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = i === 0 ? 640 : 790;
+      bp.Q.value = 2.4;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(vol * (i === 0 ? 1.0 : 0.82), t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(this.bus);
+      src.start(t, Math.random() * 0.8, 0.055);
+    });
+  }
+
+  // Tiny electric pantograph arc zap crackle when close
+  playPantographSpark(dist = 40) {
+    if (!this.initialized || !this.ctx || this.muted || this.ctx.state !== 'running' || !this.noiseBuf) return;
+    if (dist > 110) return;
+    const now = this.ctx.currentTime;
+    const vol = Math.min(0.075, Math.max(0.008, (1 - dist / 110) * 0.07));
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 2400;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(vol, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(this.bus);
+    src.start(now, Math.random() * 0.8, 0.08);
+  }
 }

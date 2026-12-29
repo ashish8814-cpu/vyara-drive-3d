@@ -408,9 +408,9 @@ export function buildCityExpansion(scene, nightMaterials, colliders) {
     }
   });
 
-  // Heavy concrete piers supporting ROB Flyover (strictly OFF railway track at x=111.4!)
-  [84, 98, 124, 138].forEach((px) => {
-    const topY = getRobFlyoverElevation(px, f.z) ?? 5.5;
+  // Heavy concrete piers supporting ROB Flyover (strictly OFF railway track at x=111.4 & OHE!)
+  [74, 94, 128, 148].forEach((px) => {
+    const topY = getRobFlyoverElevation(px, f.z) ?? 7.0;
     const h = Math.max(2.0, topY - 0.8);
     [-2.8, 2.8].forEach((pz) => {
       const pier = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.82, h, 8), concMat);

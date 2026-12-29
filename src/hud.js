@@ -8,6 +8,8 @@ import {
   SMOOTH_TOWN_ROADS,
   RAIL_LOOP,
   RAILWAY_STATIONS,
+  DOUBLE_TRACK_SECTION,
+  PHATAKS,
   METRO_LOOP,
   METRO_STATIONS,
   BUS_STOPS,
@@ -286,20 +288,61 @@ export class HudManager {
       ctx.restore();
     });
 
-    // Ground Indian Railways closed loop (dashed amber/gold track!)
+    // Ground Indian Railways expanded broad-gauge loop (classic black-and-white dashed railway symbol!)
+    const traceMainRail = () => {
+      ctx.beginPath();
+      RAIL_LOOP.forEach((p, i) => {
+        const m = toMap(p.x, p.z);
+        if (i === 0) ctx.moveTo(m.mx, m.my);
+        else ctx.lineTo(m.mx, m.my);
+      });
+      ctx.closePath();
+    };
     ctx.save();
-    ctx.strokeStyle = 'rgba(250, 204, 21, 0.9)';
-    ctx.lineWidth = 2.2 * scale;
-    ctx.setLineDash([4.5 * scale, 2.8 * scale]);
-    ctx.beginPath();
-    RAIL_LOOP.forEach((p, i) => {
-      const m = toMap(p.x, p.z);
-      if (i === 0) ctx.moveTo(m.mx, m.my);
-      else ctx.lineTo(m.mx, m.my);
-    });
-    ctx.closePath();
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 3.2 * scale;
+    traceMainRail();
+    ctx.stroke();
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 1.9 * scale;
+    ctx.setLineDash([4.2 * scale, 3.6 * scale]);
+    traceMainRail();
     ctx.stroke();
     ctx.restore();
+
+    // Vyara Junction Double-Track Passing Section (+4.8m east parallel rail line)
+    ctx.save();
+    const dtA = toMap(DOUBLE_TRACK_SECTION.xMain + DOUBLE_TRACK_SECTION.spacing, DOUBLE_TRACK_SECTION.zStart);
+    const dtB = toMap(DOUBLE_TRACK_SECTION.xMain + DOUBLE_TRACK_SECTION.spacing, DOUBLE_TRACK_SECTION.zEnd);
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2.6 * scale;
+    ctx.beginPath();
+    ctx.moveTo(dtA.mx, dtA.my);
+    ctx.lineTo(dtB.mx, dtB.my);
+    ctx.stroke();
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1.4 * scale;
+    ctx.setLineDash([3.6 * scale, 3.0 * scale]);
+    ctx.beginPath();
+    ctx.moveTo(dtA.mx, dtA.my);
+    ctx.lineTo(dtB.mx, dtB.my);
+    ctx.stroke();
+    ctx.restore();
+
+    // Static Phatak crossing bars (perpendicular crossing ticks)
+    PHATAKS.forEach((ph) => {
+      const mp = toMap(ph.trackX, ph.trackZ);
+      ctx.save();
+      ctx.translate(mp.mx, mp.my);
+      ctx.rotate(-ph.railYaw);
+      ctx.strokeStyle = '#fb7185';
+      ctx.lineWidth = 2.0 * scale;
+      ctx.beginPath();
+      ctx.moveTo(-3.2 * scale, 0);
+      ctx.lineTo(3.2 * scale, 0);
+      ctx.stroke();
+      ctx.restore();
+    });
 
     // Elevated Metro Rail closed viaduct loop (solid bright cyan!)
     ctx.save();
@@ -550,6 +593,10 @@ export class HudManager {
     document.getElementById('btn-go-garage')?.addEventListener('click', () => {
       this.closeMenuDrawer();
       this.callbacks.onOpenGarage?.(true);
+    });
+    document.getElementById('btn-watch-train')?.addEventListener('click', () => {
+      this.closeMenuDrawer();
+      this.callbacks.onWatchElectricTrain?.();
     });
     document.getElementById('btn-garage-exit')?.addEventListener('click', () => this.callbacks.onCloseGarage?.());
     this.garageActionBtn?.addEventListener('click', () => {
@@ -1020,22 +1067,45 @@ export class HudManager {
       ctx.fillText('M', pt.rx, pt.ry + 0.5);
     }
 
-    // Live moving Railway Train (red-gold 'T') & Elevated Metro Train (bright cyan 'M') dots!
+    // Live moving Electric Train (rotating orange/red directional arrow!) & Metro Train (cyan 'M') + active Phataks!
     const tState = railwaySystem?.getMapState?.();
     if (tState) {
-      const tp = toRadar(tState.train.x, tState.train.z);
-      if (Math.hypot(tp.rx - half, tp.ry - half) <= half + 4) {
-        ctx.fillStyle = '#ef4444';
-        ctx.strokeStyle = '#fef08a';
-        ctx.lineWidth = 2.0;
-        ctx.beginPath();
-        ctx.arc(tp.rx, tp.ry, 6.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#fefce8';
-        ctx.font = '900 7.5px system-ui, sans-serif';
-        ctx.fillText('T', tp.rx, tp.ry + 0.5);
+      if (tState.phataks) {
+        const blink = Math.sin(performance.now() * 0.014) >= 0;
+        for (let i = 0; i < tState.phataks.length; i++) {
+          const ph = tState.phataks[i];
+          if (!ph.closed) continue;
+          const pp = toRadar(ph.x, ph.z);
+          if (Math.hypot(pp.rx - half, pp.ry - half) > half + 4) continue;
+          ctx.fillStyle = blink ? '#ef4444' : '#f59e0b';
+          ctx.beginPath();
+          ctx.arc(pp.rx, pp.ry, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
+      const tp = toRadar(tState.train.x, tState.train.z);
+      let tdx = tp.rx - half;
+      let tdy = tp.ry - half;
+      const td = Math.hypot(tdx, tdy);
+      const maxTR = half - 10;
+      const tx = td > maxTR ? half + (tdx / td) * maxTR : tp.rx;
+      const ty = td > maxTR ? half + (tdy / td) * maxTR : tp.ry;
+      ctx.save();
+      ctx.translate(tx, ty);
+      ctx.rotate(-tState.train.yaw + Math.PI);
+      ctx.fillStyle = tState.train.halted ? '#facc15' : '#f97316';
+      ctx.strokeStyle = '#991b1b';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -7.8);
+      ctx.lineTo(5.6, 5.2);
+      ctx.lineTo(0, 2.2);
+      ctx.lineTo(-5.6, 5.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
       const mp = toRadar(tState.metro.x, tState.metro.z);
       if (Math.hypot(mp.rx - half, mp.ry - half) <= half + 4) {
         ctx.fillStyle = '#06b6d4';
@@ -1218,17 +1288,37 @@ export class HudManager {
       }
     }
 
-    // Live moving Railway Train & Elevated Metro Train dots on Full Map!
+    // Live moving Electric Train (rotating orange/red directional arrow!) & Elevated Metro Train dot on Full Map!
     const tState = railwaySystem?.getMapState?.();
     if (tState) {
+      if (tState.phataks) {
+        const blink = Math.sin(performance.now() * 0.014) >= 0;
+        for (let i = 0; i < tState.phataks.length; i++) {
+          const ph = tState.phataks[i];
+          if (!ph.closed) continue;
+          const pp = toMap(ph.x, ph.z);
+          ctx.fillStyle = blink ? '#ef4444' : '#f59e0b';
+          ctx.beginPath();
+          ctx.arc(pp.mx, pp.my, 1.8 * scale, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
       const tp = toMap(tState.train.x, tState.train.z);
-      ctx.fillStyle = '#ef4444';
-      ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = 2.0;
+      ctx.save();
+      ctx.translate(tp.mx, tp.my);
+      ctx.rotate(-tState.train.yaw + Math.PI);
+      ctx.fillStyle = tState.train.halted ? '#facc15' : '#f97316';
+      ctx.strokeStyle = '#991b1b';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(tp.mx, tp.my, 2.6 * scale, 0, Math.PI * 2);
+      ctx.moveTo(0, -3.6 * scale);
+      ctx.lineTo(2.6 * scale, 2.4 * scale);
+      ctx.lineTo(0, 1.0 * scale);
+      ctx.lineTo(-2.6 * scale, 2.4 * scale);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
+      ctx.restore();
 
       const mp = toMap(tState.metro.x, tState.metro.z);
       ctx.fillStyle = '#22d3ee';

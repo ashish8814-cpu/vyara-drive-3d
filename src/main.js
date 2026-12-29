@@ -149,6 +149,7 @@ class BharatDriveGame {
       onRepair: () => this.repairVehicle(),
       onRestAtHome: () => this.restAtHome(),
       onOpenGarage: (teleport) => this.openGarage(teleport),
+      onWatchElectricTrain: () => this.watchElectricTrain(),
       onCloseGarage: () => this.closeGarage(),
       onGarageSelectCategory: () => this.restoreGaragePreview(),
       onGaragePreview: (cat, itemId) => this.previewGarageItem(cat, itemId),
@@ -1047,6 +1048,48 @@ class BharatDriveGame {
     this.physics.wheelHeights = [gh, gh, gh, gh];
     this.setWaypoint(null);
     this.snapCamera();
+  }
+
+  watchElectricTrain() {
+    this.clearWaterDamageState();
+    if (this.inGarage) this.closeGarage();
+    const tState = this.world?.railwaySystem?.getMapState?.()?.train;
+    let spot = { x: 96.5, z: 26, yaw: Math.PI * 0.5 }; // Fallback: Station Avenue facing Vyara Junction!
+    let msgSub = 'Vyara Junction Platform 1 • 25 kV AC Live Loop';
+    if (tState && Number.isFinite(tState.x) && Number.isFinite(tState.z)) {
+      // Position safely 13.5m beside the track perpendicular to the live electric locomotive!
+      const rx = -Math.cos(tState.yaw);
+      const rz = Math.sin(tState.yaw);
+      let sx = tState.x + rx * 14.5;
+      let sz = tState.z + rz * 14.5;
+      // Keep out of river/deep bounds gracefully
+      if (Math.hypot(sx - 54, sz - 168) < 20) {
+        sx = tState.x + Math.sin(tState.yaw) * 20;
+        sz = tState.z + Math.cos(tState.yaw) * 20;
+      }
+      const faceYaw = Math.atan2(tState.x - sx, tState.z - sz);
+      spot = { x: sx, z: sz, yaw: faceYaw };
+      const kmh = Math.round((tState.speed || 0) * 3.6);
+      msgSub = tState.halted ? `Halted at ${tState.haltedName || 'Station'} • Doors Open` : `WAP-7 Express • Live (${kmh} km/h)`;
+    }
+    if (this.player.active) {
+      this.player.enterCar();
+      this.hud.setOnFootMode(false);
+    }
+    this.physics.x = spot.x;
+    this.physics.z = spot.z;
+    this.physics.yaw = spot.yaw;
+    this.physics.vx = 0;
+    this.physics.vz = 0;
+    this.physics.vy = 0;
+    this.physics.yawRate = 0;
+    const gh = sampleHeight(spot.x, spot.z);
+    this.physics.y = gh + this.physics.d.rideHeight + (this.physics.p.meshGroundAnchored ? 0.06 : 0.35);
+    this.physics.wheelHeights = [gh, gh, gh, gh];
+    this.cameraModeIdx = 0;
+    this.hud.setCameraLabel(CAMERA_MODES[this.cameraModeIdx]);
+    this.snapCamera();
+    this.hud.showBanner('LIVE ELECTRIC TRAIN', msgSub, 'is-escaped', 2800);
   }
 
   snapCamera() {

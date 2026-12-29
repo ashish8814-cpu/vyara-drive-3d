@@ -335,14 +335,14 @@ export class LivingHumansManager {
             { lx: st.side * 4.5, lz: -9, seated: false, staff: true },
             { lx: st.side * 4.6, lz: -2, seated: false },
             { lx: st.side * 4.4, lz: 4, seated: false },
-            { lx: st.side * 6.4, lz: 7, seated: true },
-            { lx: -st.side * 4.8, lz: -3, seated: false },
-            { lx: -st.side * 4.6, lz: 6, seated: false },
+            { lx: st.side * 6.4, lz: 8, seated: true },
+            { lx: -st.side * 9.8, lz: -3, seated: false },
+            { lx: -st.side * 9.6, lz: 6, seated: false },
           ]
         : [
             { lx: st.side * 4.4, lz: -4, seated: false, staff: true },
             { lx: st.side * 4.5, lz: 2, seated: false },
-            { lx: st.side * 6.2, lz: 7, seated: true },
+            { lx: st.side * 6.2, lz: 8, seated: true },
           ];
       specs.forEach((sp) => {
         const w = toWorld(sp.lx, sp.lz);
