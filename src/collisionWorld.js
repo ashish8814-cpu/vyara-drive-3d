@@ -619,6 +619,14 @@ export class CollisionWorld {
       }
     }
 
+    // Avoid sitting inside elevated Metro viaduct slab (sampled cleanly near active Metro curve)
+    if (this.metroSampler) {
+      const my = this.metroSampler(outX, outZ);
+      if (my !== null && outY > my - 1.35 && outY < my + 0.45) {
+        outY = ty >= my - 0.5 ? my + 0.9 : my - 1.45;
+      }
+    }
+
     return { x: outX, y: outY, z: outZ, pulled: bestT < 0.99 };
   }
 

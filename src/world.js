@@ -448,6 +448,7 @@ export class MiniIndiaWorld {
         }
       }
     }
+    this.collisionWorld.metroSampler = (x, z) => this.railwaySystem?.sampleMetroDeckY?.(x, z) ?? null;
     this.collisionWorld.finalize(getHighwayInfo, getTownRoadDist);
 
     // Apply initial Golden Hour daylight mood

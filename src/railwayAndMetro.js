@@ -409,8 +409,25 @@ export class RailwayAndMetroSystem {
     this._syncSplineAnchors(this.railCurve, this.railCurveLen, RAILWAY_STATIONS, 360);
     this._syncSplineAnchors(this.railCurve, this.railCurveLen, PHATAKS, 360);
 
-    // Smooth elevated Metro profile with exact Y at every sample point
+    // Smooth elevated Metro profile + single shared closed CatmullRomCurve3 for pillars, deck, rails, bridges, stations & train!
     this.metroPoints = buildMetroProfile();
+    this.metroCurve = new THREE.CatmullRomCurve3(
+      this.metroPoints.map((p) => new THREE.Vector3(p.x, p.y, p.z)),
+      true,
+      'catmullrom',
+      0.5
+    );
+    this.metroCurveLen = this.metroCurve.getLength();
+    this._metroPos = new THREE.Vector3();
+    this._metroTan = new THREE.Vector3();
+    this._syncSplineAnchors(this.metroCurve, this.metroCurveLen, METRO_STATIONS, 360);
+    this._syncSplineAnchors(this.metroCurve, this.metroCurveLen, METRO_BRIDGES, 360);
+    this.metroPillarCount = 0;
+    this.metroDeckSpanCount = 0;
+    this.metroRailCount = 0;
+    this.metroDeckYMin = Math.min(...this.metroPoints.map((p) => p.y));
+    this.metroDeckYMax = Math.max(...this.metroPoints.map((p) => p.y));
+    this.metroRailHeight = 0.25;
 
     // Runtime state for Live Electric Train (ground) & Elevated Metro
     this.trainState = {
@@ -428,7 +445,7 @@ export class RailwayAndMetroSystem {
       carAnchors: [],
     };
     this.metroState = {
-      s: METRO_STATIONS[0].s - 28,
+      s: (METRO_STATIONS[0].s - 36 + this.metroCurveLen) % this.metroCurveLen,
       speed: 18,
       maxSpeed: 24,
       dwellTimer: 0,
@@ -465,7 +482,7 @@ export class RailwayAndMetroSystem {
     this.buildExpressTrain();
     this.buildParkedVandeBharat();
 
-    // Build Elevated Metro Rail structures
+    // Build Elevated Metro Rail structures (solid closed BoxGeometry spans + bridges + stations + live 4-car train!)
     this.buildMetroViaduct();
     this.buildMetroStations();
     this.buildMetroTrain();
@@ -474,10 +491,13 @@ export class RailwayAndMetroSystem {
     this.syncTrainMeshes(0);
     this.syncMetroMeshes(0);
 
-    // Single clean verification console log
+    // Single clean verification console logs
     const coachCount = this.trainState.cars.filter((c) => !c.isLoco).length;
     console.info(
       `[Vyara Electric Rail] loopLength=${Math.round(this.railCurveLen)}m | stations=${RAILWAY_STATIONS.length} | doubleTrack=true | oheMasts=${this.oheMastCount} (+${this.portalGantryCount} portals) | phataks=${this.phataks.length} | coaches=${coachCount} | parkedMEMU=true | metroLength=${Math.round(this.metroCurveLen)}m | isLiveRunning=true`
+    );
+    console.info(
+      `[METRO CHECK] pillars: ${this.metroPillarCount}, deckSpans: ${this.metroDeckSpanCount}, rails: ${this.metroRailCount}, stations: ${METRO_STATIONS.length}, metroCars: ${this.metroState.cars.length}, deckYRange: [${this.metroDeckYMin.toFixed(2)}.. ${this.metroDeckYMax.toFixed(2)}], loopActive: true`
     );
   }
 
@@ -1450,77 +1470,229 @@ export class RailwayAndMetroSystem {
     this.scene.add(grp);
   }
 
-  buildMetroViaduct() {
-    const conc = new THREE.MeshStandardMaterial({ color: 0xd8dbe0, roughness: 0.82 });
-    const darkConc = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.88 });
-    const cyanStripe = new THREE.MeshStandardMaterial({ color: 0x06b6d4, roughness: 0.42, emissive: 0x0891b2, emissiveIntensity: 0.2 });
-    this.nightMaterials.push({ mat: cyanStripe, day: 0.14, night: 0.8 });
-
-    const deckGeo = buildTrackRibbon(this.metroPoints, 6.2, (p) => p.y, 0.0, true, 12);
-    const soffitGeo = buildTrackRibbon(this.metroPoints, 5.4, (p) => p.y, -1.05, true, 12);
-    const deck = new THREE.Mesh(deckGeo, darkConc);
-    deck.receiveShadow = true;
-    const soffit = new THREE.Mesh(soffitGeo, conc);
-    this.scene.add(deck, soffit);
-
-    [-3.1, 3.1].forEach((side) => {
-      const shifted = this.metroPoints.map((p, i) => {
-        const prev = this.metroPoints[(i - 1 + this.metroPoints.length) % this.metroPoints.length];
-        const next = this.metroPoints[(i + 1) % this.metroPoints.length];
-        const tx = next.x - prev.x;
-        const tz = next.z - prev.z;
-        const l = Math.hypot(tx, tz) || 1;
-        return { x: p.x + (-tz / l) * side, z: p.z + (tx / l) * side, y: p.y };
-      });
-      this.scene.add(
-        new THREE.Mesh(buildTrackRibbon(shifted, 0.36, (p) => p.y, 0.65, true, 12), conc),
-        new THREE.Mesh(buildTrackRibbon(shifted, 0.4, (p) => p.y, 0.32, true, 12), cyanStripe)
-      );
-    });
-
-    const pillarSpots = [];
-    let acc = 0;
-    let nextP = 0;
-    const lm = WORLD_CONFIG.landmarks;
-    for (let i = 0; i < this.metroPoints.length; i++) {
-      const p = this.metroPoints[i];
-      const next = this.metroPoints[(i + 1) % this.metroPoints.length];
-      if (acc >= nextP) {
-        const hd = getHighwayInfo(p.x, p.z).dist;
-        const td = getTownRoadDist(p.x, p.z).dist;
-        const rd = getRailDist(p.x, p.z);
-        const clearOfToll = Math.hypot(p.x - lm.tollPlaza.x, p.z - lm.tollPlaza.z) > 19;
-        const clearOfGarage = !lm.customGarage || Math.hypot(p.x - lm.customGarage.x, p.z - lm.customGarage.z) > 15;
-        const clearOfDhaba = Math.hypot(p.x - lm.dhabaEast.x, p.z - lm.dhabaEast.z) > 13 && Math.hypot(p.x - lm.dhabaWest.x, p.z - lm.dhabaWest.z) > 13;
-        if (hd >= 11.4 && td >= 6.0 && rd >= 4.4 && clearOfToll && clearOfGarage && clearOfDhaba) {
-          const gy = Math.max(-1.0, sampleHeight(p.x, p.z, false));
-          const h = p.y - 1.0 - gy;
-          if (h > 2.5) {
-            pillarSpots.push({ x: p.x, z: p.z, gy, h, yaw: Math.atan2(next.x - p.x, next.z - p.z) });
-          }
-        }
-        nextP = acc + 32;
+  // Lightweight deck elevation lookup so 3rd-person camera avoids sitting inside the solid Metro viaduct slab!
+  sampleMetroDeckY(x, z) {
+    const pts = this.metroPoints;
+    if (!pts || pts.length === 0) return null;
+    let bestSq = 49; // Only within 7m of viaduct centerline
+    let bestY = null;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const dx = x - p.x;
+      const dz = z - p.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < bestSq) {
+        bestSq = dSq;
+        bestY = p.y;
       }
-      acc += Math.hypot(next.x - p.x, next.z - p.z);
+    }
+    return bestY;
+  }
+
+  buildMetroViaduct() {
+    // 100% bulletproof closed BoxGeometry / InstancedMesh viaduct built directly from shared this.metroCurve!
+    // Every face has outward normals — 100% solid from underneath, sides, and above (never back-face culled!).
+    const conc = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.78 });
+    const girderMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.82 });
+    const deckTopMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 });
+    const ballastMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.94 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.25, metalness: 0.88 });
+    const sleeperMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.92 });
+    const cyanStripe = new THREE.MeshStandardMaterial({
+      color: 0x22d3ee,
+      emissive: 0x06b6d4,
+      emissiveIntensity: 0.42,
+      roughness: 0.28,
+    });
+    this.nightMaterials.push({ mat: cyanStripe, day: 0.22, night: 1.45 });
+
+    const curve = this.metroCurve;
+    const L = this.metroCurveLen;
+    const segCount = Math.max(120, Math.round(L / 4.8));
+    const overlap = 0.24; // Eliminates any hairline cracks on curves!
+
+    // Helper: check if arc-length s falls along a station platform side so we leave boarding gap open
+    const getOpenStationSide = (sMid) => {
+      for (let k = 0; k < METRO_STATIONS.length; k++) {
+        const ms = METRO_STATIONS[k];
+        if (Math.abs(shortestCircularDist(sMid, ms.s, L)) < 14.5) {
+          return ms.side;
+        }
+      }
+      return 0;
+    };
+
+    const deckMats = [];
+    const girderMats = [];
+    const ballastMats = [];
+    const railMats = [];
+    const parapetMats = [];
+    const cyanMats = [];
+    const sleeperMats = [];
+
+    const pA = new THREE.Vector3();
+    const pB = new THREE.Vector3();
+    const mid = new THREE.Vector3();
+    const localObj = new THREE.Object3D();
+    localObj.rotation.order = 'YXZ';
+    const childObj = new THREE.Object3D();
+    const composed = new THREE.Matrix4();
+
+    const addPart = (list, lx, ly, lz, sx, sy, sz) => {
+      childObj.position.set(lx, ly, lz);
+      childObj.rotation.set(0, 0, 0);
+      childObj.scale.set(sx, sy, sz);
+      childObj.updateMatrix();
+      composed.multiplyMatrices(localObj.matrix, childObj.matrix);
+      list.push(composed.clone());
+    };
+
+    for (let i = 0; i < segCount; i++) {
+      const u0 = i / segCount;
+      const u1 = ((i + 1) % segCount) / segCount;
+      curve.getPointAt(u0, pA);
+      curve.getPointAt(u1, pB);
+      if (!Number.isFinite(pA.x) || !Number.isFinite(pA.y) || !Number.isFinite(pB.x) || !Number.isFinite(pB.y)) continue;
+
+      mid.addVectors(pA, pB).multiplyScalar(0.5);
+      const dx = pB.x - pA.x;
+      const dy = pB.y - pA.y;
+      const dz = pB.z - pA.z;
+      const horizLen = Math.hypot(dx, dz) || 1;
+      const fullLen = Math.hypot(dx, dy, dz) || 1;
+      const yaw = Math.atan2(dx, dz);
+      const pitch = -Math.atan2(dy, horizLen);
+      const spanLen = fullLen + overlap;
+
+      localObj.position.copy(mid);
+      localObj.rotation.set(pitch, yaw, 0);
+      localObj.scale.set(1, 1, 1);
+      localObj.updateMatrix();
+
+      // Vertical stack flush relative to deckTopY = mid.y (rail top sits at mid.y + 0.25!):
+      // Box-Girder Belly: y = -1.14 .. -0.52 (sits squarely ON T-pillar cross-beam cap!)
+      addPart(girderMats, 0, -0.83, 0, 4.4, 0.62, spanLen);
+      // Main Concrete Deck Slab: y = -0.56 .. 0.00 (7.2m wide, 0.56m thick, all 6 faces solid!)
+      addPart(deckMats, 0, -0.28, 0, 7.2, 0.56, spanLen);
+      // Dark Track Bed Strip: y = 0.00 .. +0.12
+      addPart(ballastMats, 0, 0.06, 0, 3.3, 0.12, spanLen);
+      // Twin Metallic Steel Rails (top at exact deckTopY + 0.25!)
+      addPart(railMats, -0.72, 0.18, 0, 0.18, 0.14, spanLen);
+      addPart(railMats, 0.72, 0.18, 0, 0.18, 0.14, spanLen);
+
+      // Concrete sleeper ties every ~2.4m (2 per 4.8m span)
+      addPart(sleeperMats, 0, 0.12, -fullLen * 0.25, 2.35, 0.08, 0.28);
+      addPart(sleeperMats, 0, 0.12, fullLen * 0.25, 2.35, 0.08, 0.28);
+
+      // Solid Left & Right Concrete Parapet Walls + glowing cyan outer accent strip!
+      const sMid = ((i + 0.5) / segCount) * L;
+      const openSide = getOpenStationSide(sMid);
+      if (openSide !== -1) {
+        addPart(parapetMats, -3.42, 0.56, 0, 0.36, 1.12, spanLen);
+        addPart(cyanMats, -3.64, 0.44, 0, 0.14, 0.34, spanLen);
+      }
+      if (openSide !== 1) {
+        addPart(parapetMats, 3.42, 0.56, 0, 0.36, 1.12, spanLen);
+        addPart(cyanMats, 3.64, 0.44, 0, 0.14, 0.34, spanLen);
+      }
+    }
+
+    const buildInst = (matrices, mat, castShadow = false) => {
+      if (matrices.length === 0) return null;
+      const geo = new THREE.BoxGeometry(1, 1, 1);
+      geo.computeBoundingSphere();
+      const mesh = new THREE.InstancedMesh(geo, mat, matrices.length);
+      for (let i = 0; i < matrices.length; i++) {
+        mesh.setMatrixAt(i, matrices[i]);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+      mesh.frustumCulled = false; // NEVER disappear when looking up from underneath!
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+      return mesh;
+    };
+
+    buildInst(girderMats, girderMat, true);
+    buildInst(deckMats, deckTopMat, true);
+    buildInst(ballastMats, ballastMat, false);
+    buildInst(railMats, railMat, false);
+    buildInst(sleeperMats, sleeperMat, false);
+    buildInst(parapetMats, conc, false);
+    buildInst(cyanMats, cyanStripe, false);
+
+    this.metroDeckSpanCount = deckMats.length;
+    this.metroRailCount = railMats.length;
+
+    // White Concrete T-Shaped Pillars flush under girder belly (strictly OFF road lanes!)
+    const pillarSpots = [];
+    const lm = WORLD_CONFIG.landmarks;
+    const pillarStep = 30;
+    const pCount = Math.max(24, Math.round(L / pillarStep));
+    const tmpP = new THREE.Vector3();
+    const tmpT = new THREE.Vector3();
+    for (let i = 0; i < pCount; i++) {
+      const u = i / pCount;
+      curve.getPointAt(u, tmpP);
+      curve.getTangentAt(u, tmpT);
+      const hd = getHighwayInfo(tmpP.x, tmpP.z).dist;
+      const td = getTownRoadDist(tmpP.x, tmpP.z).dist;
+      const rd = getRailDist(tmpP.x, tmpP.z);
+      const clearOfToll = Math.hypot(tmpP.x - lm.tollPlaza.x, tmpP.z - lm.tollPlaza.z) > 19;
+      const clearOfGarage = !lm.customGarage || Math.hypot(tmpP.x - lm.customGarage.x, tmpP.z - lm.customGarage.z) > 15;
+      const clearOfDhaba = Math.hypot(tmpP.x - lm.dhabaEast.x, tmpP.z - lm.dhabaEast.z) > 13 && Math.hypot(tmpP.x - lm.dhabaWest.x, tmpP.z - lm.dhabaWest.z) > 13;
+      if (hd >= 11.4 && td >= 6.0 && rd >= 4.4 && clearOfToll && clearOfGarage && clearOfDhaba) {
+        const gy = sampleHeight(tmpP.x, tmpP.z, false);
+        const capTopY = tmpP.y - 1.12; // Flush with underside of Box-Girder Belly (-1.14 .. -0.52)!
+        const capBottomY = capTopY - 0.85;
+        const baseBottomY = Math.min(gy - 2.0, -2.5); // Buried deep into sloped Tapi Plains terrain!
+        const stemH = capBottomY - baseBottomY;
+        if (stemH > 2.2) {
+          pillarSpots.push({
+            x: tmpP.x,
+            z: tmpP.z,
+            baseBottomY,
+            stemH,
+            capTopY,
+            deckY: tmpP.y,
+            yaw: Math.atan2(tmpT.x, tmpT.z),
+          });
+        }
+      }
     }
 
     pillarSpots.forEach((ps) => {
       const pGrp = new THREE.Group();
-      pGrp.position.set(ps.x, ps.gy, ps.z);
+      pGrp.position.set(ps.x, 0, ps.z);
       pGrp.rotation.y = ps.yaw;
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.05, ps.h, 10), conc);
-      col.position.y = ps.h * 0.5;
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 1.12, ps.stemH, 10), conc);
+      col.position.y = ps.baseBottomY + ps.stemH * 0.5;
       col.castShadow = true;
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.9, 1.9), conc);
-      cap.position.y = ps.h;
+      col.receiveShadow = true;
+      // Wide T-pillar cross-beam cap resting squarely underneath the concrete box-girder belly!
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.85, 2.2), conc);
+      cap.position.y = ps.capTopY - 0.425;
+      cap.castShadow = true;
       pGrp.add(col, cap);
       this.scene.add(pGrp);
+      // Ground-level stem collider ONLY — cars, trucks & buses pass freely under the elevated deck!
       if (this.colliders) {
-        this.colliders.push({ type: 'circle', x: ps.x, z: ps.z, r: 1.05 });
+        this.colliders.push({
+          type: 'circle',
+          x: ps.x,
+          z: ps.z,
+          r: 1.1,
+          minY: ps.baseBottomY,
+          maxY: ps.capTopY,
+          category: 'pillar',
+          label: 'metro_tpillar',
+        });
       }
     });
+    this.metroPillarCount = pillarSpots.length;
 
-    // Build all 3 dramatic Metro Bridges ("Pul") along the elevated viaduct!
+    // Build all 3 dramatic Metro Bridges ("Pul") anchored squarely onto the solid viaduct deck!
     this.buildMetroBridges();
   }
 
@@ -1531,54 +1703,55 @@ export class RailwayAndMetroSystem {
     const cyanGlow = new THREE.MeshStandardMaterial({
       color: 0x22d3ee,
       emissive: 0x06b6d4,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: 0.45,
       roughness: 0.25,
     });
-    this.nightMaterials.push({ mat: cyanGlow, day: 0.22, night: 1.5 });
-    const cableMat = new THREE.LineBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.9 });
+    this.nightMaterials.push({ mat: cyanGlow, day: 0.28, night: 1.65 });
+    const cableMat = new THREE.LineBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.95 });
+
+    const tmpP = new THREE.Vector3();
+    const tmpT = new THREE.Vector3();
 
     METRO_BRIDGES.forEach((mb) => {
-      const hitIdx = this.metroPoints.reduce((best, p, i) => {
-        const d = Math.hypot(p.x - mb.trackX, p.z - mb.trackZ);
-        return d < best.d ? { d, i } : best;
-      }, { d: Infinity, i: 0 }).i;
-      const deckY = this.metroPoints[hitIdx].y;
-      const gy = Math.max(-1.2, sampleHeight(mb.trackX, mb.trackZ, false));
+      const u = Math.max(0, Math.min(1, (mb.s || 0) / this.metroCurveLen));
+      this.metroCurve.getPointAt(u, tmpP);
+      this.metroCurve.getTangentAt(u, tmpT);
+      const deckY = tmpP.y;
+      const yaw = Math.atan2(tmpT.x, tmpT.z);
+      const gy = Math.min(sampleHeight(tmpP.x, tmpP.z, false), -1.5);
       const grp = new THREE.Group();
-      grp.position.set(mb.trackX, 0, mb.trackZ);
-      grp.rotation.y = mb.yaw;
+      grp.position.set(tmpP.x, 0, tmpP.z);
+      grp.rotation.y = yaw;
 
-      // Glowing cyan/white edge LED trim strips along every Metro bridge deck!
-      [-3.32, 3.32].forEach((sx) => {
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.28, mb.halfLen * 2), cyanGlow);
-        strip.position.set(sx, deckY + 0.12, 0);
+      // Glowing cyan/white edge LED trim strips anchored along both sides of the bridge deck!
+      [-3.72, 3.72].forEach((sx) => {
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.32, mb.halfLen * 2), cyanGlow);
+        strip.position.set(sx, deckY + 0.14, 0);
         grp.add(strip);
       });
 
       if (mb.kind === 'cable_stayed') {
-        // 1. Dramatic River Cable-Stayed Metro Pul: Twin white A-frame pylons + diagonal stay cables!
+        // 1. Dramatic River Cable-Stayed Metro Pul: Twin white A-frame pylons + taut diagonal stay cables!
         const pylonH = 22.5;
         const stayVerts = [];
         [-14, 14].forEach((pz) => {
-          const baseY = gy - 0.8;
+          const baseY = gy - 2.0;
           const totalH = (deckY + pylonH) - baseY;
-          [-3.8, 3.8].forEach((lx) => {
-            const leg = new THREE.Mesh(new THREE.BoxGeometry(0.92, totalH + 1.2, 1.05), whiteMat);
-            leg.position.set(lx * 0.62, baseY + totalH * 0.5, pz);
+          [-3.95, 3.95].forEach((lx) => {
+            const leg = new THREE.Mesh(new THREE.BoxGeometry(0.95, totalH + 1.2, 1.1), whiteMat);
+            leg.position.set(lx * 0.64, baseY + totalH * 0.5, pz);
             leg.rotation.z = Math.sign(lx) * 0.125;
             grp.add(leg);
           });
-          // Upper & mid cross-beams completing the A-frame silhouette
-          const crossHi = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.9, 1.0), whiteMat);
+          const crossHi = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.95, 1.05), whiteMat);
           crossHi.position.set(0, deckY + pylonH - 2.4, pz);
-          const crossMid = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.85, 1.05), whiteMat);
+          const crossMid = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.9, 1.15), whiteMat);
           crossMid.position.set(0, deckY + 7.2, pz);
-          const crownGlow = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.35, 0.95), cyanGlow);
-          crownGlow.position.set(0, deckY + pylonH + 0.1, pz);
+          const crownGlow = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.4, 1.0), cyanGlow);
+          crownGlow.position.set(0, deckY + pylonH + 0.15, pz);
           grp.add(crossHi, crossMid, crownGlow);
 
-          // Diagonal stay cables radiating symmetrically along both sides of the bridge deck (1 LineSegments!)
-          [-3.2, 3.2].forEach((sideX) => {
+          [-3.55, 3.55].forEach((sideX) => {
             for (let k = 1; k <= 5; k++) {
               const anchorZ = pz + (pz < 0 ? 1 : -1) * (k * 2.55);
               const outerZ = pz + (pz < 0 ? -1 : 1) * (k * 2.25);
@@ -1590,14 +1763,17 @@ export class RailwayAndMetroSystem {
         });
         const stayGeo = new THREE.BufferGeometry();
         stayGeo.setAttribute('position', new THREE.Float32BufferAttribute(stayVerts, 3));
-        grp.add(new THREE.LineSegments(stayGeo, cableMat));
+        stayGeo.computeBoundingSphere();
+        const stayLines = new THREE.LineSegments(stayGeo, cableMat);
+        stayLines.frustumCulled = false;
+        grp.add(stayLines);
       } else if (mb.kind === 'bowstring') {
         // 2. NH-53 Steel Bowstring Arch Metro Pul soaring cleanly above NH-53 & rail OHE!
-        const archH = 10.2;
-        const span = mb.halfLen * 1.9;
+        const archH = 10.6;
+        const span = mb.halfLen * 1.95;
         const segs = 12;
         const hangerVerts = [];
-        [-3.45, 3.45].forEach((sx) => {
+        [-3.72, 3.72].forEach((sx) => {
           for (let i = 0; i < segs; i++) {
             const u0 = (i / segs) * 2 - 1;
             const u1 = ((i + 1) / segs) * 2 - 1;
@@ -1606,46 +1782,56 @@ export class RailwayAndMetroSystem {
             const y0 = deckY + archH * (1 - u0 * u0);
             const y1 = deckY + archH * (1 - u1 * u1);
             const len = Math.hypot(z1 - z0, y1 - y0);
-            const rib = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.72, len + 0.12), steelBlue);
+            const rib = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.78, len + 0.16), steelBlue);
             rib.position.set(sx, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
             rib.rotation.x = -Math.atan2(y1 - y0, z1 - z0);
             grp.add(rib);
             if (i > 0) {
-              hangerVerts.push(sx, deckY + 0.2, z0, sx, y0, z0);
+              hangerVerts.push(sx, deckY + 0.1, z0, sx, y0, z0);
             }
           }
-          // Heavy side steel girder chord
-          const girder = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.35, span + 1.4), darkSteel);
-          girder.position.set(sx, deckY - 0.18, 0);
+          const girder = new THREE.Mesh(new THREE.BoxGeometry(0.48, 1.55, span + 1.6), darkSteel);
+          girder.position.set(sx, deckY - 0.15, 0);
           grp.add(girder);
         });
-        // Cross wind-bracing tying both steel arches overhead
         [-10, -4, 4, 10].forEach((bz) => {
-          const u = bz / (span * 0.5);
-          const ay = deckY + archH * (1 - u * u);
-          const br = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.36, 0.42), steelBlue);
+          const uB = bz / (span * 0.5);
+          const ay = deckY + archH * (1 - uB * uB);
+          const br = new THREE.Mesh(new THREE.BoxGeometry(7.8, 0.4, 0.48), steelBlue);
           br.position.set(0, ay, bz);
           grp.add(br);
         });
         const hGeo = new THREE.BufferGeometry();
         hGeo.setAttribute('position', new THREE.Float32BufferAttribute(hangerVerts, 3));
-        grp.add(new THREE.LineSegments(hGeo, cableMat));
+        hGeo.computeBoundingSphere();
+        const hLines = new THREE.LineSegments(hGeo, cableMat);
+        hLines.frustumCulled = false;
+        grp.add(hLines);
       } else {
-        // 3. GIDC Industrial Approach Metro Pul (blue-steel box girder + industrial portal frames!)
-        const span = mb.halfLen * 1.9;
-        [-3.42, 3.42].forEach((sx) => {
-          const truss = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.8, span), steelBlue);
-          truss.position.set(sx, deckY - 0.05, 0);
-          grp.add(truss);
+        // 3. GIDC Industrial Approach Metro Pul: heavy steel side-truss girders + cyan-trimmed portal frames!
+        const span = mb.halfLen * 2.05;
+        [-3.72, 3.72].forEach((sx) => {
+          const topChord = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.46, span), steelBlue);
+          topChord.position.set(sx, deckY + 1.65, 0);
+          const botChord = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.25, span), darkSteel);
+          botChord.position.set(sx, deckY - 0.25, 0);
+          grp.add(topChord, botChord);
+          for (let dz = -span * 0.45; dz <= span * 0.45; dz += 4.5) {
+            const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.75, 0.28), steelBlue);
+            post.position.set(sx, deckY + 0.85, dz);
+            grp.add(post);
+          }
         });
         [-13, 0, 13].forEach((pz) => {
-          const pColL = new THREE.Mesh(new THREE.BoxGeometry(0.46, 5.4, 0.46), steelBlue);
-          pColL.position.set(-3.55, deckY + 2.6, pz);
+          const pColL = new THREE.Mesh(new THREE.BoxGeometry(0.5, 5.6, 0.5), steelBlue);
+          pColL.position.set(-3.8, deckY + 2.75, pz);
           const pColR = pColL.clone();
-          pColR.position.x = 3.55;
-          const beam = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.52, 0.46), darkSteel);
-          beam.position.set(0, deckY + 5.2, pz);
-          grp.add(pColL, pColR, beam);
+          pColR.position.x = 3.8;
+          const beam = new THREE.Mesh(new THREE.BoxGeometry(8.1, 0.56, 0.52), darkSteel);
+          beam.position.set(0, deckY + 5.45, pz);
+          const light = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.16, 0.28), cyanGlow);
+          light.position.set(0, deckY + 5.14, pz);
+          grp.add(pColL, pColR, beam, light);
         });
       }
 
@@ -1667,64 +1853,70 @@ export class RailwayAndMetroSystem {
     });
     const yellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 });
 
+    const tmpP = new THREE.Vector3();
+    const tmpT = new THREE.Vector3();
+
     METRO_STATIONS.forEach((ms) => {
-      const hitIdx = this.metroPoints.reduce((best, p, i) => {
-        const d = Math.hypot(p.x - ms.trackX, p.z - ms.trackZ);
-        return d < best.d ? { d, i } : best;
-      }, { d: Infinity, i: 0 }).i;
-      const deckY = this.metroPoints[hitIdx].y;
-      const groundY = Math.max(0, sampleHeight(ms.trackX + ms.rx * 5.2, ms.trackZ + ms.rz * 5.2, false));
+      const u = Math.max(0, Math.min(1, (ms.s || 0) / this.metroCurveLen));
+      this.metroCurve.getPointAt(u, tmpP);
+      this.metroCurve.getTangentAt(u, tmpT);
+      const deckY = tmpP.y;
+      const yaw = Math.atan2(tmpT.x, tmpT.z);
+      const groundY = Math.max(0, sampleHeight(tmpP.x + ms.rx * 5.2, tmpP.z + ms.rz * 5.2, false));
       ms.deckY = deckY;
+      ms.trackX = tmpP.x;
+      ms.trackZ = tmpP.z;
+      ms.yaw = yaw;
 
       const grp = new THREE.Group();
-      grp.position.set(ms.trackX, deckY, ms.trackZ);
-      grp.rotation.y = ms.yaw;
+      grp.position.set(tmpP.x, deckY, tmpP.z);
+      grp.rotation.y = yaw;
 
-      const px = ms.side * 4.4;
-      const plat = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.85, 28), conc);
-      plat.position.set(px, 0.35, 0);
-      const yellowLine = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.88, 28), yellowMat);
-      yellowLine.position.set(ms.side * 2.52, 0.37, 0);
+      // Flush platform deck meeting the viaduct slab edge cleanly (open boarding gap on ms.side!)
+      const px = ms.side * 4.5;
+      const plat = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.96, 29), conc);
+      plat.position.set(px, 0.2, 0);
+      const yellowLine = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.99, 29), yellowMat);
+      yellowLine.position.set(ms.side * 2.45, 0.215, 0);
       grp.add(plat, yellowLine);
 
-      const canopy = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.2, 24), glassCanopy);
-      canopy.position.set(ms.side * 1.4, 4.9, 0);
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(9.8, 0.22, 25), glassCanopy);
+      canopy.position.set(ms.side * 1.6, 5.05, 0);
       grp.add(canopy);
       [-10, 0, 10].forEach((cz) => {
-        const rib = new THREE.Mesh(new THREE.BoxGeometry(9.8, 0.28, 0.28), steel);
-        rib.position.set(ms.side * 1.4, 4.85, cz);
-        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 4.3, 8), steel);
-        col.position.set(ms.side * 5.6, 2.7, cz);
+        const rib = new THREE.Mesh(new THREE.BoxGeometry(10.0, 0.3, 0.3), steel);
+        rib.position.set(ms.side * 1.6, 5.0, cz);
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 4.4, 8), steel);
+        col.position.set(ms.side * 5.8, 2.8, cz);
         grp.add(rib, col);
       });
 
       const sTex = createMetroSignTexture(ms.short);
-      const sMat = new THREE.MeshStandardMaterial({ map: sTex, roughness: 0.3, emissive: 0x0ea5e9, emissiveMap: sTex, emissiveIntensity: 0.45 });
-      this.nightMaterials.push({ mat: sMat, day: 0.25, night: 1.3 });
-      const sign = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.85, 7.6), sMat);
-      sign.position.set(ms.side * 6.45, 4.5, 0);
+      const sMat = new THREE.MeshStandardMaterial({ map: sTex, roughness: 0.3, emissive: 0x0ea5e9, emissiveMap: sTex, emissiveIntensity: 0.5 });
+      this.nightMaterials.push({ mat: sMat, day: 0.28, night: 1.4 });
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.85, 7.8), sMat);
+      sign.position.set(ms.side * 6.75, 4.5, 0);
       grp.add(sign);
 
+      // Solid descending staircase connecting platform down to ground level!
       const dropH = Math.max(4.0, deckY - groundY);
-      const stairLen = Math.hypot(dropH, 10.5);
-      const stair = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.45, stairLen), conc);
-      stair.position.set(px + ms.side * 1.2, -dropH * 0.5, 19.0);
-      stair.rotation.x = Math.atan2(dropH, 10.5);
+      const stairLen = Math.hypot(dropH, 11.2);
+      const stair = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.48, stairLen), conc);
+      stair.position.set(px + ms.side * 1.25, -dropH * 0.5, 19.8);
+      stair.rotation.x = Math.atan2(dropH, 11.2);
       grp.add(stair);
 
       if (this.colliders) {
-        const mCos = Math.cos(ms.yaw);
-        const mSin = Math.sin(ms.yaw);
+        const mCos = Math.cos(yaw);
+        const mSin = Math.sin(yaw);
         const toW = (lx, lz) => ({
-          x: ms.trackX + lx * mCos + lz * mSin,
-          z: ms.trackZ - lx * mSin + lz * mCos,
+          x: tmpP.x + lx * mCos + lz * mSin,
+          z: tmpP.z - lx * mSin + lz * mCos,
         });
-        // Ground-level landing column under Metro staircase (off road lanes!)
-        const stairBot = toW(px + ms.side * 1.2, 23.8);
-        this.colliders.push({ type: 'obb', x: stairBot.x, z: stairBot.z, hw: 1.2, hl: 1.6, rotY: ms.yaw, minY: groundY, maxY: groundY + 3.2, category: 'building', label: `${ms.id}_stair_base` });
-        // Elevated platform canopy edge columns
+        const stairBot = toW(px + ms.side * 1.25, 25.0);
+        this.colliders.push({ type: 'obb', x: stairBot.x, z: stairBot.z, hw: 1.25, hl: 1.6, rotY: yaw, minY: groundY, maxY: groundY + 3.2, category: 'building', label: `${ms.id}_stair_base` });
         [-10, 0, 10].forEach((cz) => {
-          const cw = toW(ms.side * 5.6, cz);
+          const cw = toW(ms.side * 5.8, cz);
           this.colliders.push({ type: 'circle', x: cw.x, z: cw.z, r: 0.28, minY: deckY, maxY: deckY + 5.0, category: 'pillar', label: `${ms.id}_col` });
         });
       }
@@ -1734,39 +1926,25 @@ export class RailwayAndMetroSystem {
   }
 
   buildMetroTrain() {
-    this.metroCurve = new THREE.CatmullRomCurve3(
-      this.metroPoints.map((p) => new THREE.Vector3(p.x, p.y, p.z)),
-      true,
-      'catmullrom',
-      0.5
-    );
-    this.metroCurveLen = this.metroCurve.getLength();
-    this._metroPos = new THREE.Vector3();
-    this._metroTan = new THREE.Vector3();
-
-    this._syncSplineAnchors(this.metroCurve, this.metroCurveLen, METRO_STATIONS, 240);
-    this.metroState.s = (METRO_STATIONS[0].s - 65 + this.metroCurveLen) % this.metroCurveLen;
-    this.metroState.speed = 18;
-
-    const silverMat = new THREE.MeshStandardMaterial({ color: 0xecf2f8, roughness: 0.22, metalness: 0.78 });
-    const cyanMat = new THREE.MeshStandardMaterial({ color: 0x06b6d4, roughness: 0.28, emissive: 0x0891b2, emissiveIntensity: 0.26 });
+    const silverMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.22, metalness: 0.72 });
+    const cyanMat = new THREE.MeshStandardMaterial({ color: 0x06b6d4, roughness: 0.26, emissive: 0x0891b2, emissiveIntensity: 0.35 });
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.28 });
     const doorMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.26, metalness: 0.65 });
     const bellowsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.92 });
     const winGlass = new THREE.MeshStandardMaterial({
       color: 0xbae6fd,
       emissive: 0xe0f2fe,
-      emissiveIntensity: 0.5,
+      emissiveIntensity: 0.62,
       transparent: true,
-      opacity: 0.44,
+      opacity: 0.52,
       roughness: 0.12,
       metalness: 0.55,
     });
-    this.nightMaterials.push({ mat: winGlass, day: 0.26, night: 1.4 });
+    this.nightMaterials.push({ mat: winGlass, day: 0.34, night: 1.5 });
     const headBeamMat = new THREE.MeshBasicMaterial({
       color: 0xe0f2fe,
       transparent: true,
-      opacity: 0.16,
+      opacity: 0.18,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
@@ -1777,34 +1955,37 @@ export class RailwayAndMetroSystem {
       const car = new THREE.Group();
       const isFront = idx === 0;
       const isRear = idx === offsets.length - 1;
-      const body = new THREE.Mesh(new THREE.BoxGeometry(2.78, 2.72, 9.15), silverMat);
-      body.position.y = 1.66;
+      // Wheels / underframe bogie resting flush on top of steel rails (local y = 0!)
+      const bogie = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.42, 7.6), darkMat);
+      bogie.position.y = 0.21;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.78, 2.74, 9.15), silverMat);
+      body.position.y = 1.72;
       body.castShadow = false;
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.82, 0.46, 9.18), cyanMat);
-      stripe.position.y = 1.15;
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.22, 8.9), darkMat);
-      roof.position.y = 3.08;
-      car.add(body, stripe, roof);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.84, 0.48, 9.2), cyanMat);
+      stripe.position.y = 1.18;
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(2.58, 0.24, 8.95), darkMat);
+      roof.position.y = 3.16;
+      car.add(bogie, body, stripe, roof);
 
       if (!isRear) {
-        const bellows = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.3, 0.8), bellowsMat);
-        bellows.position.set(0, 1.65, -4.92);
+        const bellows = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.3, 0.85), bellowsMat);
+        bellows.position.set(0, 1.72, -4.92);
         car.add(bellows);
       }
 
-      [-1.4, 1.4].forEach((wx) => {
-        const win = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.92, 7.6), winGlass);
-        win.position.set(wx, 2.04, 0);
+      [-1.41, 1.41].forEach((wx) => {
+        const win = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.94, 7.6), winGlass);
+        win.position.set(wx, 2.1, 0);
         car.add(win);
       });
 
       const doors = [];
-      [-1.41, 1.41].forEach((wx) => {
+      [-1.42, 1.42].forEach((wx) => {
         [-1.8, 1.8].forEach((dz) => {
-          const dLeft = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.9, 0.62), doorMat);
-          dLeft.position.set(wx, 1.5, dz - 0.31);
-          const dRight = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.9, 0.62), doorMat);
-          dRight.position.set(wx, 1.5, dz + 0.31);
+          const dLeft = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.92, 0.62), doorMat);
+          dLeft.position.set(wx, 1.56, dz - 0.31);
+          const dRight = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.92, 0.62), doorMat);
+          dRight.position.set(wx, 1.56, dz + 0.31);
           car.add(dLeft, dRight);
           doors.push({ dLeft, dRight, baseZ: dz, side: Math.sign(wx) });
         });
@@ -1814,30 +1995,31 @@ export class RailwayAndMetroSystem {
       for (let rz = -2.6; rz <= 2.6; rz += 2.6) {
         [-0.76, 0.76].forEach((rx) => {
           const h = new THREE.Mesh(new THREE.SphereGeometry(0.15, 6, 6), riderMat);
-          h.position.set(rx, 2.04, rz);
+          h.position.set(rx, 2.1, rz);
           const t = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.48, 0.34), riderMat);
-          t.position.set(rx, 1.68, rz);
+          t.position.set(rx, 1.74, rz);
           car.add(h, t);
         });
       }
 
       if (isFront || isRear) {
-        const zFace = isFront ? 4.6 : -4.6;
-        const led = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.34, 0.08), new THREE.MeshBasicMaterial({ color: isFront ? 0x22d3ee : 0xf43f5e }));
-        led.position.set(0, 2.66, zFace);
-        const noseGlass = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.05, 0.08), darkMat);
-        noseGlass.position.set(0, 1.95, zFace);
-        const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.22, 0.08), new THREE.MeshBasicMaterial({ color: isFront ? 0xfefce8 : 0xef4444 }));
-        lamp.position.set(0, 0.96, zFace + (isFront ? 0.02 : -0.02));
+        const zFace = isFront ? 4.62 : -4.62;
+        const led = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.36, 0.08), new THREE.MeshBasicMaterial({ color: isFront ? 0x22d3ee : 0xf43f5e }));
+        led.position.set(0, 2.74, zFace);
+        const noseGlass = new THREE.Mesh(new THREE.BoxGeometry(2.34, 1.08, 0.08), darkMat);
+        noseGlass.position.set(0, 2.0, zFace);
+        const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.24, 0.08), new THREE.MeshBasicMaterial({ color: isFront ? 0xfefce8 : 0xef4444 }));
+        lamp.position.set(0, 1.0, zFace + (isFront ? 0.02 : -0.02));
         car.add(led, noseGlass, lamp);
 
         if (isFront) {
           const cone = new THREE.Mesh(new THREE.ConeGeometry(2.2, 16, 10, 1, true).rotateX(Math.PI * 0.5), headBeamMat);
-          cone.position.set(0, 0.96, 12.6);
+          cone.position.set(0, 1.0, 12.6);
           car.add(cone);
         }
       }
 
+      car.frustumCulled = false;
       this.scene.add(car);
       this.metroState.cars.push({ mesh: car, offset: off, isFront, isRear, doors });
       this.metroState.carAnchors.push({ x: 0, y: 0, z: 0, yaw: 0, isFront });
@@ -1960,7 +2142,8 @@ export class RailwayAndMetroSystem {
         const hx = this._metroTan.x;
         const hz = this._metroTan.z;
         const yaw = (Math.hypot(hx, hz) > 1e-4 && Number.isFinite(hx) && Number.isFinite(hz)) ? Math.atan2(hx, hz) : 0;
-        const y = Number.isFinite(this._metroPos.y) ? this._metroPos.y + 0.14 : 10.0;
+        // Exact rail top height: carBaseY = deckTopY + railHeight (0.25m)!
+        const y = Number.isFinite(this._metroPos.y) ? this._metroPos.y + this.metroRailHeight : 10.5;
         c.mesh.position.set(this._metroPos.x, y, this._metroPos.z);
         c.mesh.rotation.set(0, yaw, 0);
         st.carAnchors[i] = { x: this._metroPos.x, y, z: this._metroPos.z, yaw, isFront: c.isFront };
