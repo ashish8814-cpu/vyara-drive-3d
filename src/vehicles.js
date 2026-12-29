@@ -1,9 +1,10 @@
 // High-detail Procedural 3D Vehicles with visible lifted suspension, cockpit interiors, IND plates & rally details
 import * as THREE from 'three';
 import { createTireTreadTexture, createLicensePlateTexture } from './textures.js';
-import { loadVehicleGLB, REMOTE_MODEL_URLS } from './modelLoader.js';
+import { loadVehicleGLB, loadCachedNpcTemplate, REMOTE_MODEL_URLS } from './modelLoader.js';
 import { createUnderglowMesh, createSpoilerMesh } from './garage.js';
 import { getGarageItem } from './garageConfig.js';
+import { makeMotorcycleMesh, upgradeAnchorWithGLBRider } from './twoWheelers.js';
 
 const VEHICLE_GLB_CONFIG = {
   sterrato: {
@@ -200,6 +201,156 @@ function makeWheelAssembly(spec, isFront) {
 }
 
 export function buildVehicleModel(spec) {
+  if (spec.isTwoWheeler) {
+    const root = new THREE.Group();
+    const body = new THREE.Group();
+    root.add(body);
+
+    const headlightMat = new THREE.MeshStandardMaterial({
+      color: 0xfefce8,
+      emissive: 0xfff3c4,
+      emissiveIntensity: 0.95,
+      roughness: 0.1,
+    });
+    const brakeLightMat = new THREE.MeshStandardMaterial({
+      color: 0x991b1b,
+      emissive: 0xef4444,
+      emissiveIntensity: 0.45,
+      roughness: 0.18,
+    });
+
+    const bikeBuilt = makeMotorcycleMesh(headlightMat, brakeLightMat, spec.color, {
+      sportStyle: true,
+      hasRider: true,
+      helmetColor: 0x111827,
+      riderTint: 0x1e293b,
+      rimColor: spec.wheelColor,
+      isPlayer: true,
+    });
+    body.add(bikeBuilt.mesh);
+    // Replace internal brakeMat ref with our shared live material so main.js brakeIntensity works directly!
+    bikeBuilt.mesh.traverse((child) => {
+      if (child.isMesh && child.material === bikeBuilt.brakeMat) {
+        child.material = brakeLightMat;
+      }
+    });
+
+    // Asynchronously upgrade rider to the cached realistic human GLB
+    loadCachedNpcTemplate(REMOTE_MODEL_URLS.customPlayer, 1.72).then((tpl) => {
+      if (tpl && bikeBuilt.riderAnchor) {
+        upgradeAnchorWithGLBRider(bikeBuilt.riderAnchor, tpl, {
+          helmetColor: 0x111827,
+          clothingTint: 0x2563eb,
+          isScooty: false,
+        });
+      }
+    }).catch(() => {});
+
+    // Forward headlight beam cone + real SpotLight for night riding
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xfff4c2,
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    const beam = new THREE.Mesh(new THREE.ConeGeometry(2.6, 18, 12, 1, true).rotateX(Math.PI * 0.5), beamMat);
+    beam.position.set(0, 0.72, 10.0);
+    body.add(beam);
+
+    const headSpot = new THREE.SpotLight(0xfff2cf, 0, 48, Math.PI * 0.22, 0.55, 1.35);
+    headSpot.position.set(0, 0.88, 0.95);
+    const spotTarget = new THREE.Object3D();
+    spotTarget.position.set(0, -0.35, 18);
+    body.add(headSpot, spotTarget);
+    headSpot.target = spotTarget;
+
+    // Contact shadow hugging road under bike
+    const blobGeo = new THREE.PlaneGeometry(1.5, 2.7).rotateX(-Math.PI / 2);
+    const bc = document.createElement('canvas');
+    bc.width = 64; bc.height = 64;
+    const bctx = bc.getContext('2d');
+    const bg = bctx.createRadialGradient(32, 32, 6, 32, 32, 32);
+    bg.addColorStop(0, 'rgba(0,0,0,0.82)');
+    bg.addColorStop(0.65, 'rgba(0,0,0,0.34)');
+    bg.addColorStop(1, 'rgba(0,0,0,0)');
+    bctx.fillStyle = bg; bctx.fillRect(0, 0, 64, 64);
+    const contactShadow = new THREE.Mesh(blobGeo, new THREE.MeshBasicMaterial({
+      map: new THREE.CanvasTexture(bc), transparent: true, depthWrite: false,
+    }));
+    contactShadow.position.y = 0.06;
+    root.add(contactShadow);
+
+    const underglow = createUnderglowMesh(1.15, 2.35);
+    root.add(underglow.mesh);
+
+    const basePaint = spec.color;
+    const vehicleObj = {
+      root,
+      body,
+      wheels: [],
+      armAnchors: [],
+      proceduralBodyChildren: [],
+      bikeForkPivot: bikeBuilt.forkPivot,
+      bikeSpinWheels: bikeBuilt.spinWheels,
+      riderMesh: bikeBuilt.riderAnchor,
+      currentLean: 0,
+      headlightMat,
+      brakeLightMat,
+      glbHeadlightMats: [],
+      glbBrakeLightMats: [],
+      glbPaintMat: null,
+      glbGlassMat: null,
+      glbRimMats: [],
+      glbPaintBaseRoughness: 0.22,
+      glbLoaded: false,
+      beamMat,
+      headSpot,
+      contactShadow,
+      underglow,
+      spoilerGroup: new THREE.Group(),
+      targetStanceY: 0,
+      currentStanceY: 0,
+      neonMode: 'off',
+      lastLoadout: null,
+      damageTotal: 0,
+      applyDamageVisuals: () => {},
+      applyCustomization: (loadout) => {
+        if (!loadout) return;
+        vehicleObj.lastLoadout = { ...loadout };
+        const paintItem = getGarageItem('paint', loadout.paint);
+        const finishItem = getGarageItem('finish', loadout.finish);
+        const neonItem = getGarageItem('neon', loadout.neon);
+        const paintHex = paintItem?.color !== null && paintItem?.color !== undefined ? paintItem.color : basePaint;
+        const isMatte = finishItem?.id === 'matte';
+        if (bikeBuilt.paintMat) {
+          bikeBuilt.paintMat.color.setHex(paintHex);
+          bikeBuilt.paintMat.metalness = isMatte ? 0.0 : 0.62;
+          bikeBuilt.paintMat.roughness = isMatte ? 0.84 : 0.22;
+          if ('clearcoat' in bikeBuilt.paintMat) bikeBuilt.paintMat.clearcoat = isMatte ? 0 : 0.9;
+          bikeBuilt.paintMat.needsUpdate = true;
+        }
+        if (!neonItem || neonItem.color === null) {
+          underglow.mesh.visible = false;
+          vehicleObj.neonMode = 'off';
+        } else {
+          underglow.mesh.visible = true;
+          if (neonItem.color === 'rgb') vehicleObj.neonMode = 'rgb';
+          else { vehicleObj.neonMode = 'solid'; underglow.mat.color.setHex(neonItem.color); }
+        }
+      },
+      updateUnderglow: (timeSec, groundAvg) => {
+        if (!underglow.mesh.visible) return;
+        underglow.mesh.position.y = groundAvg + 0.09;
+        if (vehicleObj.neonMode === 'rgb') underglow.mat.color.setHSL((timeSec * 0.28) % 1, 1.0, 0.56);
+        underglow.mat.opacity = 0.68 + Math.sin(timeSec * 3.2) * 0.12;
+      },
+      spec,
+    };
+    return vehicleObj;
+  }
+
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);

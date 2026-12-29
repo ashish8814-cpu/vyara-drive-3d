@@ -244,6 +244,59 @@ export const VEHICLES = [
       driveBias: 0.72,       // Rear-biased drift feel
     },
   },
+  {
+    id: 'bike',
+    name: 'Pulsar 200 Rally',
+    subtitle: 'Sporty Commuter Motorcycle',
+    badge: '200CC EFI',
+    tag: 'Two-Wheeler',
+    isTwoWheeler: true,
+    color: 0xdc2626, // Crimson Sport Red
+    accentColor: 0x111827,
+    wheelColor: 0x94a3b8,
+    stats: { speed: 78, clearance: 90, torque: 74, handling: 98 },
+    camera: { dist: 5.5, height: 2.25, lookY: 1.05, hoodY: 1.28, hoodZ: 0.45 },
+    dimensions: {
+      length: 2.12,
+      width: 0.86,
+      wheelBase: 1.38,
+      trackWidth: 0.42, // Narrow physics footprint keeps 4-point slope sampling stable
+      wheelRadius: 0.33,
+      wheelWidth: 0.14,
+      rideHeight: 0.28,
+      chassisHeight: 0.46,
+      cabinHeight: 0.38,
+    },
+    physics: {
+      mass: 245,
+      maxSpeed: 48,          // ~173 km/h crisp city/highway bike!
+      reverseSpeed: 6,
+      engineForce: 3250,
+      brakeForce: 4800,
+      handbrakeGrip: 0.32,
+      dragCoeff: 0.30,
+      rollingResist: 42,
+      maxSteerAngle: 0.56,
+      steerSpeed: 5.4,
+      steerReturn: 6.8,
+      suspensionRest: 0.36,
+      suspensionMaxTravel: 0.22,
+      springK: 9200,
+      dampingC: 1120,
+      antiRoll: 4200,
+      tireGripAsphalt: 2.55,
+      tireGripDirt: 1.95,
+      tireGripGrass: 1.55,
+      offroadPowerFactor: 0.94,
+      bumpImpactScale: 0.85,
+      enginePitchBase: 108,
+      enginePitchMax: 420,
+      engineType: 'bike',
+      hornType: 'bike_horn',
+      maxGears: 5,
+      driveBias: 0.85,
+    },
+  },
 ];
 
 // Driveable specs for every GTA-style hijackable AI vehicle on Vyara roads
@@ -492,6 +545,48 @@ export const TRAFFIC_VEHICLE_SPECS = {
       slopeFactor: 0.65,
       meshGroundAnchored: true,
     },
+  },
+  bike: {
+    id: 'ai_bike', name: 'Commuter Bike', subtitle: '150cc Motorcycle', isTraffic: true, isTwoWheeler: true,
+    camera: { dist: 5.5, height: 2.25, lookY: 1.05, hoodY: 1.25, hoodZ: 0.45 },
+    dimensions: { length: 2.1, width: 0.88, wheelBase: 1.38, trackWidth: 0.42, wheelRadius: 0.325, wheelWidth: 0.14, rideHeight: 0.02, chassisHeight: 0.5, cabinHeight: 0.3 },
+    physics: { mass: 220, maxSpeed: 38, reverseSpeed: 5, engineForce: 2600, brakeForce: 3800, handbrakeGrip: 0.35, dragCoeff: 0.32, rollingResist: 38, maxSteerAngle: 0.56, steerSpeed: 5.2, steerReturn: 6.4, suspensionRest: 0.34, suspensionMaxTravel: 0.2, springK: 8800, dampingC: 1050, antiRoll: 4000, tireGripAsphalt: 2.45, tireGripDirt: 1.85, tireGripGrass: 1.45, offroadPowerFactor: 0.92, bumpImpactScale: 0.8, enginePitchBase: 112, enginePitchMax: 390, engineType: 'bike', hornType: 'bike_horn', maxGears: 5, driveBias: 0.85, slopeFactor: 0.8, meshGroundAnchored: true },
+  },
+  scooty: {
+    id: 'ai_scooty', name: 'City Scooty', subtitle: '110cc Gearless Scooter', isTraffic: true, isTwoWheeler: true,
+    camera: { dist: 5.2, height: 2.15, lookY: 1.0, hoodY: 1.2, hoodZ: 0.4 },
+    dimensions: { length: 1.96, width: 0.84, wheelBase: 1.2, trackWidth: 0.4, wheelRadius: 0.23, wheelWidth: 0.12, rideHeight: 0.02, chassisHeight: 0.45, cabinHeight: 0.3 },
+    physics: { mass: 190, maxSpeed: 28, reverseSpeed: 4, engineForce: 2050, brakeForce: 3200, handbrakeGrip: 0.38, dragCoeff: 0.36, rollingResist: 36, maxSteerAngle: 0.58, steerSpeed: 5.4, steerReturn: 6.6, suspensionRest: 0.32, suspensionMaxTravel: 0.18, springK: 8000, dampingC: 960, antiRoll: 3600, tireGripAsphalt: 2.35, tireGripDirt: 1.65, tireGripGrass: 1.35, offroadPowerFactor: 0.86, bumpImpactScale: 0.85, enginePitchBase: 98, enginePitchMax: 320, engineType: 'bike', hornType: 'bike_horn', maxGears: 1, driveBias: 0.9, slopeFactor: 0.72, meshGroundAnchored: true },
+  },
+  sportbike: {
+    id: 'ai_sportbike', name: 'Sport Bike', subtitle: 'Fairing Superbike', isTraffic: true, isTwoWheeler: true,
+    camera: { dist: 5.6, height: 2.2, lookY: 1.05, hoodY: 1.26, hoodZ: 0.45 },
+    dimensions: { length: 2.12, width: 0.9, wheelBase: 1.4, trackWidth: 0.44, wheelRadius: 0.33, wheelWidth: 0.15, rideHeight: 0.02, chassisHeight: 0.48, cabinHeight: 0.3 },
+    physics: { mass: 250, maxSpeed: 52, reverseSpeed: 5, engineForce: 3450, brakeForce: 4900, handbrakeGrip: 0.32, dragCoeff: 0.28, rollingResist: 40, maxSteerAngle: 0.54, steerSpeed: 5.4, steerReturn: 6.6, suspensionRest: 0.34, suspensionMaxTravel: 0.2, springK: 9400, dampingC: 1120, antiRoll: 4400, tireGripAsphalt: 2.6, tireGripDirt: 1.7, tireGripGrass: 1.3, offroadPowerFactor: 0.88, bumpImpactScale: 0.9, enginePitchBase: 124, enginePitchMax: 460, engineType: 'bike', hornType: 'bike_horn', maxGears: 6, driveBias: 0.85, slopeFactor: 0.82, meshGroundAnchored: true },
+  },
+  suv: {
+    id: 'ai_suv', name: 'Indian SUV', subtitle: 'Rugged Family Utility', isTraffic: true,
+    camera: { dist: 9.6, height: 3.6, lookY: 1.45, hoodY: 1.55, hoodZ: 0.9 },
+    dimensions: { length: 4.4, width: 1.96, wheelBase: 2.64, trackWidth: 1.78, wheelRadius: 0.4, wheelWidth: 0.26, rideHeight: 0.02, chassisHeight: 1.1, cabinHeight: 0.65 },
+    physics: { mass: 1850, maxSpeed: 46, reverseSpeed: 14, engineForce: 17800, brakeForce: 22000, handbrakeGrip: 0.36, dragCoeff: 0.58, rollingResist: 230, maxSteerAngle: 0.54, steerSpeed: 3.8, steerReturn: 4.8, suspensionRest: 0.42, suspensionMaxTravel: 0.28, springK: 46000, dampingC: 5200, antiRoll: 12000, tireGripAsphalt: 2.15, tireGripDirt: 2.05, tireGripGrass: 1.65, offroadPowerFactor: 0.98, bumpImpactScale: 0.6, enginePitchBase: 48, enginePitchMax: 168, engineType: 'diesel', hornType: 'car', maxGears: 5, driveBias: 0.5, slopeFactor: 0.78, meshGroundAnchored: true },
+  },
+  tempo: {
+    id: 'ai_tempo', name: 'Delivery Tempo', subtitle: 'Chhota Hathi Cargo Van', isTraffic: true,
+    camera: { dist: 9.4, height: 3.55, lookY: 1.4, hoodY: 1.55, hoodZ: 1.1 },
+    dimensions: { length: 4.3, width: 1.8, wheelBase: 2.5, trackWidth: 1.54, wheelRadius: 0.3, wheelWidth: 0.2, rideHeight: 0.02, chassisHeight: 1.0, cabinHeight: 0.6 },
+    physics: { mass: 1650, maxSpeed: 30, reverseSpeed: 10, engineForce: 11200, brakeForce: 16000, handbrakeGrip: 0.4, dragCoeff: 0.72, rollingResist: 220, maxSteerAngle: 0.56, steerSpeed: 3.6, steerReturn: 4.6, suspensionRest: 0.34, suspensionMaxTravel: 0.22, springK: 42000, dampingC: 4800, antiRoll: 10000, tireGripAsphalt: 1.95, tireGripDirt: 1.65, tireGripGrass: 1.3, offroadPowerFactor: 0.85, bumpImpactScale: 0.7, enginePitchBase: 52, enginePitchMax: 145, engineType: 'diesel', hornType: 'auto_horn', maxGears: 4, driveBias: 0.7, slopeFactor: 0.62, meshGroundAnchored: true },
+  },
+  tractor: {
+    id: 'ai_tractor', name: 'Farm Tractor', subtitle: 'Tractor & Crop Trolley', isTraffic: true,
+    camera: { dist: 12.6, height: 4.6, lookY: 1.7, hoodY: 1.9, hoodZ: 1.4 },
+    dimensions: { length: 6.7, width: 2.16, wheelBase: 3.9, trackWidth: 1.64, wheelRadius: 0.48, wheelWidth: 0.28, rideHeight: 0.02, chassisHeight: 1.2, cabinHeight: 0.7 },
+    physics: { mass: 3400, maxSpeed: 18, reverseSpeed: 7, engineForce: 22000, brakeForce: 19000, handbrakeGrip: 0.48, dragCoeff: 0.9, rollingResist: 340, maxSteerAngle: 0.52, steerSpeed: 2.8, steerReturn: 3.8, suspensionRest: 0.36, suspensionMaxTravel: 0.22, springK: 62000, dampingC: 6800, antiRoll: 16000, tireGripAsphalt: 1.9, tireGripDirt: 2.1, tireGripGrass: 1.95, offroadPowerFactor: 1.0, bumpImpactScale: 0.45, enginePitchBase: 36, enginePitchMax: 98, engineType: 'heavy_diesel', hornType: 'air_horn', maxGears: 4, driveBias: 0.8, slopeFactor: 0.85, meshGroundAnchored: true },
+  },
+  bicycle: {
+    id: 'ai_bicycle', name: 'Roadster Bicycle', subtitle: 'Village Cycle', isTraffic: true, isTwoWheeler: true,
+    camera: { dist: 4.8, height: 2.0, lookY: 1.0, hoodY: 1.2, hoodZ: 0.3 },
+    dimensions: { length: 1.84, width: 0.76, wheelBase: 1.14, trackWidth: 0.36, wheelRadius: 0.34, wheelWidth: 0.08, rideHeight: 0.02, chassisHeight: 0.4, cabinHeight: 0.2 },
+    physics: { mass: 95, maxSpeed: 12, reverseSpeed: 2, engineForce: 620, brakeForce: 1200, handbrakeGrip: 0.45, dragCoeff: 0.42, rollingResist: 18, maxSteerAngle: 0.58, steerSpeed: 5.0, steerReturn: 6.2, suspensionRest: 0.28, suspensionMaxTravel: 0.14, springK: 5200, dampingC: 720, antiRoll: 2800, tireGripAsphalt: 2.0, tireGripDirt: 1.6, tireGripGrass: 1.35, offroadPowerFactor: 0.85, bumpImpactScale: 0.9, enginePitchBase: 40, enginePitchMax: 75, engineType: 'bike', hornType: 'bike_horn', maxGears: 1, driveBias: 1.0, slopeFactor: 0.5, meshGroundAnchored: true },
   },
 };
 

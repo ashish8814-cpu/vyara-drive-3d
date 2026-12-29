@@ -165,6 +165,7 @@ class BharatDriveGame {
       onWatchMetroBridge: () => this.watchMetroBridge(),
       onToggleWorkerLabels: () => this.toggleWorkerLabels(),
       onToggleDebugColliders: () => this.toggleDebugColliders(),
+      onCycleTrafficDensity: () => this.cycleTrafficDensity(),
       onCloseGarage: () => this.closeGarage(),
       onGarageSelectCategory: () => this.restoreGaragePreview(),
       onGaragePreview: (cat, itemId) => this.previewGarageItem(cat, itemId),
@@ -1100,14 +1101,29 @@ class BharatDriveGame {
     if (!cw) return;
     const next = cw.setDebugEnabled(!cw.debugEnabled, this.scene);
     this.npcPhysics?.updateDebugWireframes(next);
+    this.traffic?.updateDebugWireframes(next, this.scene);
     const lbl = document.getElementById('btn-debug-colliders-text');
     if (lbl) lbl.textContent = `Debug Colliders: ${next ? 'ON' : 'OFF'}`;
     this.hud.showBanner(
       next ? 'DEBUG COLLIDERS: ON' : 'DEBUG COLLIDERS: OFF',
-      next ? 'Red: Walls • Yellow: Railings • Orange: Rocks • Magenta: Humans' : 'Wireframe outlines hidden',
+      next ? 'Red: Walls • Yellow: Rail • Orange: Rocks • Magenta: Humans • Aqua: Traffic' : 'Wireframe outlines hidden',
       next ? 'is-escaped' : '',
-      2200
+      2400
     );
+  }
+
+  cycleTrafficDensity() {
+    if (!this.traffic) return;
+    const order = ['low', 'medium', 'high'];
+    const cur = this.traffic.getDensity();
+    const next = order[(order.indexOf(cur) + 1) % order.length];
+    this.traffic.setDensity(next);
+    const label = next.charAt(0).toUpperCase() + next.slice(1);
+    const el = document.getElementById('btn-traffic-density-text');
+    if (el) el.textContent = `Traffic: ${label}`;
+    const stats = this.traffic.getTrafficStats(this.livingHumans?.commuterBikes?.length || 0);
+    const total = stats.cruisingBikes + stats.autos + stats.carsSUVs + stats.temposTrucks + stats.buses + stats.tractors;
+    this.hud.showBanner(`TRAFFIC: ${label.toUpperCase()}`, `${total} active mixed vehicles & bikes`, 'is-escaped', 1800);
   }
 
   snapCamera() {
@@ -1155,9 +1171,28 @@ class BharatDriveGame {
 
     // Body moves independently with suspension height, stance offset, pitch (dive/squat), and roll!
     // YXZ order applies longitudinal roll cleanly before lateral pitch — prevents uphill side from burying!
-    m.body.position.set(0, p.y + m.currentStanceY, 0);
-    m.body.rotation.order = 'YXZ';
-    m.body.rotation.set(p.bodyPitch, 0, p.bodyRoll);
+    if (p.spec?.isTwoWheeler) {
+      const fY = (p.wheelHeights[0] + p.wheelHeights[1]) * 0.5;
+      const rY = (p.wheelHeights[2] + p.wheelHeights[3]) * 0.5;
+      const twoPtPitch = -Math.atan2(fY - rY, p.d.wheelBase || 1.38);
+      const spdNorm = Math.min(1, Math.abs(p.speed) / 14);
+      const targetLean = Math.max(-0.44, Math.min(0.44, -p.steer * spdNorm * 0.44));
+      m.currentLean = (m.currentLean || 0) + (targetLean - (m.currentLean || 0)) * (1 - Math.exp(-dt * 10));
+      m.body.position.set(0, p.y - p.d.rideHeight + (m.currentStanceY || 0), 0);
+      m.body.rotation.order = 'YXZ';
+      m.body.rotation.set(twoPtPitch * 0.85, 0, m.currentLean);
+      if (m.bikeForkPivot) m.bikeForkPivot.rotation.y = p.steer * 0.72;
+      if (m.bikeSpinWheels) {
+        for (let i = 0; i < m.bikeSpinWheels.length; i++) {
+          m.bikeSpinWheels[i].mesh.rotation.x = p.wheelSpin;
+        }
+      }
+      if (m.riderMesh) m.riderMesh.visible = !this.player?.active;
+    } else {
+      m.body.position.set(0, p.y + m.currentStanceY, 0);
+      m.body.rotation.order = 'YXZ';
+      m.body.rotation.set(p.bodyPitch, 0, p.bodyRoll);
+    }
 
     // Underglow additive radial neon hugs terrain smoothly directly beneath chassis
     m.updateUnderglow?.(performance.now() * 0.001, groundAvg);
@@ -1168,37 +1203,39 @@ class BharatDriveGame {
     m.contactShadow.scale.setScalar(1 + heightGap * 0.14);
     m.contactShadow.material.opacity = Math.max(0.2, 0.85 - heightGap * 0.3);
 
-    // Each wheel rides precisely on the ground sample beneath it!
-    const r = p.d.wheelRadius;
-    m.wheels.forEach((w, i) => {
-      const wr = w.glbRadius || r;
-      const targetWheelY = Math.max(p.wheelHeights[i] + wr, p.y - p.d.rideHeight - 0.16 + wr * 0.25);
-      const maxWheelY = p.y + wr * 0.72;
-      const wy = Math.min(targetWheelY, maxWheelY);
+    if (!p.spec?.isTwoWheeler) {
+      // Each wheel rides precisely on the ground sample beneath it!
+      const r = p.d.wheelRadius;
+      m.wheels.forEach((w, i) => {
+        const wr = w.glbRadius || r;
+        const targetWheelY = Math.max(p.wheelHeights[i] + wr, p.y - p.d.rideHeight - 0.16 + wr * 0.25);
+        const maxWheelY = p.y + wr * 0.72;
+        const wy = Math.min(targetWheelY, maxWheelY);
 
-      const activePivot = w.glbPivot || w.pivot;
-      const activeSpin = w.glbSpin || w.spin;
-      activePivot.position.y = wy;
-      activePivot.rotation.y = w.isFront ? p.steer : 0;
-      activeSpin.rotation.x = p.wheelSpin;
+        const activePivot = w.glbPivot || w.pivot;
+        const activeSpin = w.glbSpin || w.spin;
+        activePivot.position.y = wy;
+        activePivot.rotation.y = w.isFront ? p.steer : 0;
+        activeSpin.rotation.x = p.wheelSpin;
 
-      // Visible coil-over strut stretches between hub and chassis wheel well!
-      const strutTop = p.y + 0.32;
-      const strutLen = Math.max(0.28, strutTop - wy);
-      w.strutGroup.position.y = wy;
-      w.strutGroup.scale.y = strutLen / (p.d.rideHeight + 0.34);
+        // Visible coil-over strut stretches between hub and chassis wheel well!
+        const strutTop = p.y + 0.32;
+        const strutLen = Math.max(0.28, strutTop - wy);
+        w.strutGroup.position.y = wy;
+        w.strutGroup.scale.y = strutLen / (p.d.rideHeight + 0.34);
 
-      // Articulated lower control arm angles dynamically with wheel travel!
-      const anchor = m.armAnchors[i];
-      if (anchor) {
-        const innerY = p.y + 0.08;
-        const midY = (innerY + wy) * 0.5;
-        const dy = wy - innerY;
-        const dx = Math.sign(w.x) * 0.46;
-        anchor.arm.position.set(w.x * 0.62, midY, w.z);
-        anchor.arm.rotation.z = Math.atan2(dy, dx);
-      }
-    });
+        // Articulated lower control arm angles dynamically with wheel travel!
+        const anchor = m.armAnchors[i];
+        if (anchor) {
+          const innerY = p.y + 0.08;
+          const midY = (innerY + wy) * 0.5;
+          const dy = wy - innerY;
+          const dx = Math.sign(w.x) * 0.46;
+          anchor.arm.position.set(w.x * 0.62, midY, w.z);
+          anchor.arm.rotation.z = Math.atan2(dy, dx);
+        }
+      });
+    }
 
     // Dynamic brake light flare & working headlights (Auto at Sunset/Night/Rain, or manual On/Off via L key / HUD button!)
     const night = this.world.nightFactor;

@@ -372,42 +372,47 @@ export class SoundEngine {
 
     const isHeavyDiesel = vehiclePhysics.engineType === 'heavy_diesel';
     const isAuto = vehiclePhysics.engineType === 'auto';
+    const isBike = vehiclePhysics.engineType === 'bike';
     // Subtle rhythmic combustion chug makes heavy diesel trucks & ST buses unmistakable!
-    const chug = isHeavyDiesel ? Math.sin(now * (24 + effectiveRpm * 34)) * 0.14 : 0;
+    const chug = isHeavyDiesel ? Math.sin(now * (24 + effectiveRpm * 34)) * 0.14 : (isBike ? Math.sin(now * (42 + effectiveRpm * 76)) * 0.08 : 0);
 
-    // Harmonic interval per engine type (exotic V8/V10 scream vs torquey diesel SUV vs heavy truck/bus vs auto)
+    // Harmonic interval per engine type (exotic V8/V10 scream vs torquey diesel SUV vs bike single-cyl vs auto)
     const ratio = vehiclePhysics.engineType === 'v10'
       ? 1.5
       : (vehiclePhysics.engineType === 'diesel' || isHeavyDiesel)
         ? 0.5
-        : isAuto
+        : isBike
           ? 2.0
-          : 1.25;
+          : isAuto
+            ? 2.0
+            : 1.25;
 
-    this.engineOsc1.frequency.setTargetAtTime(targetFreq, now, 0.035);
-    this.engineOsc2.frequency.setTargetAtTime(targetFreq * ratio, now, 0.035);
+    this.engineOsc1.frequency.setTargetAtTime(targetFreq, now, 0.032);
+    this.engineOsc2.frequency.setTargetAtTime(targetFreq * ratio, now, 0.032);
     this.engineSub.frequency.setTargetAtTime(targetFreq * (isHeavyDiesel ? 0.45 : 0.5), now, 0.04);
 
     const filterFreq = (isHeavyDiesel
       ? 165 + effectiveRpm * 240 + throttle * 135
-      : vehiclePhysics.engineType === 'diesel'
-        ? 220 + effectiveRpm * 430 + throttle * 180
-        : isAuto
-          ? 420 + effectiveRpm * 760 + throttle * 260
-          : 340 + effectiveRpm * 1080 + throttle * 520) + (nitroActive && !onFoot ? 680 : 0);
-    this.engineFilter.frequency.setTargetAtTime(filterFreq, now, 0.045);
+      : isBike
+        ? 520 + effectiveRpm * 1320 + throttle * 460
+        : vehiclePhysics.engineType === 'diesel'
+          ? 220 + effectiveRpm * 430 + throttle * 180
+          : isAuto
+            ? 420 + effectiveRpm * 760 + throttle * 260
+            : 340 + effectiveRpm * 1080 + throttle * 520) + (nitroActive && !onFoot ? 680 : 0);
+    this.engineFilter.frequency.setTargetAtTime(filterFreq, now, 0.04);
 
     // Fade engine down to a soft distant purr when walking on foot
-    const engBaseVol = isHeavyDiesel ? 0.115 : 0.08;
+    const engBaseVol = isHeavyDiesel ? 0.115 : (isBike ? 0.072 : 0.08);
     const engVol = onFoot
       ? 0.025
-      : Math.max(0.02, (engBaseVol + throttle * (isHeavyDiesel ? 0.165 : 0.145) + Math.min(0.085, speedAbs * 0.0022) + (nitroActive ? 0.095 : 0)) * (1 - this.shiftDip * 0.35) * (1 + chug));
+      : Math.max(0.02, (engBaseVol + throttle * (isHeavyDiesel ? 0.165 : (isBike ? 0.135 : 0.145)) + Math.min(0.085, speedAbs * 0.0022) + (nitroActive ? 0.095 : 0)) * (1 - this.shiftDip * 0.35) * (1 + chug));
     this.engineGain.gain.setTargetAtTime(engVol * peaceAtten, now, 0.06);
 
-    // Dynamic Vehicle Horn: booming 3-tone Indian truck/bus air horn vs snappy auto horn vs twin-tone car horn!
+    // Dynamic Vehicle Horn: booming 3-tone air horn vs snappy bike beep-beep vs auto horn vs twin-tone car horn!
     const hornType = vehiclePhysics.hornType || 'car';
-    const targetHorn = horn ? (hornType === 'air_horn' ? 0.44 : 0.34) : 0;
-    this.hornGain.gain.setTargetAtTime(targetHorn, now, horn ? 0.01 : 0.035);
+    const targetHorn = horn ? (hornType === 'air_horn' ? 0.44 : (hornType === 'bike_horn' ? 0.30 : 0.34)) : 0;
+    this.hornGain.gain.setTargetAtTime(targetHorn, now, horn ? 0.008 : 0.03);
     if (horn) {
       if (hornType === 'air_horn') {
         // Classic deep Indian highway Truck/ST Bus musical 3-tone air horn (Bb3 + D4 + F4)!
@@ -416,6 +421,14 @@ export class SoundEngine {
         this.hornOsc1.frequency.setTargetAtTime(233 + airFlutter, now, 0.015);
         this.hornOsc2.frequency.setTargetAtTime(294 + airFlutter * 1.08, now, 0.015);
         this.hornOsc3.frequency.setTargetAtTime(349 + airFlutter * 1.15, now, 0.015);
+      } else if (hornType === 'bike_horn') {
+        // Sharp Indian motorcycle "beep-beep" piezo tone!
+        const pulse = Math.sin(now * 26) > 0.05 ? 1.0 : 0.25;
+        this.hornGain.gain.setTargetAtTime(targetHorn * pulse, now, 0.008);
+        this.hornFilter.frequency.setTargetAtTime(2150, now, 0.015);
+        this.hornOsc1.frequency.setTargetAtTime(740, now, 0.01);
+        this.hornOsc2.frequency.setTargetAtTime(988, now, 0.01);
+        this.hornOsc3.frequency.setTargetAtTime(1480, now, 0.01);
       } else if (hornType === 'auto_horn') {
         const buzz = Math.sin(now * 52) * 3.0;
         this.hornFilter.frequency.setTargetAtTime(1650, now, 0.02);

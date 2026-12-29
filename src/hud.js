@@ -645,6 +645,9 @@ export class HudManager {
     document.getElementById('btn-debug-colliders')?.addEventListener('click', () => {
       this.callbacks.onToggleDebugColliders?.();
     });
+    document.getElementById('btn-traffic-density')?.addEventListener('click', () => {
+      this.callbacks.onCycleTrafficDensity?.();
+    });
     document.getElementById('btn-garage-exit')?.addEventListener('click', () => this.callbacks.onCloseGarage?.());
     this.garageActionBtn?.addEventListener('click', () => {
       this.callbacks.onGarageAction?.(this.garageCategory, this.garageSelectedItem);
@@ -1056,10 +1059,26 @@ export class HudManager {
       ctx.stroke();
     }
 
-    // Moving highway & city traffic dots (distinct bright blue-orange blips for active commuter Buses!)
+    // Bike Parking bay subtle cyan P markers (GIDC, Market, Station)
+    const bikeBays = [
+      { x: 230, z: -61 },
+      { x: 92, z: -80 },
+      { x: 98, z: 14 },
+    ];
+    for (let i = 0; i < bikeBays.length; i++) {
+      const pt = toRadar(bikeBays[i].x, bikeBays[i].z);
+      if (Math.hypot(pt.rx - half, pt.ry - half) > half) continue;
+      ctx.fillStyle = '#0891b2';
+      ctx.beginPath();
+      ctx.arc(pt.rx, pt.ry, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Moving highway & city traffic dots (cyan=bikes/scooties, yellow=autos, orange=tempos/trucks/tractors, white=cars/SUVs, blue=buses)
     if (traffic && traffic.vehicles) {
       for (let i = 0; i < traffic.vehicles.length; i++) {
         const tv = traffic.vehicles[i];
+        if (tv.activeByDensity === false && tv.mode === 'ai') continue;
         const pt = toRadar(tv.x, tv.z);
         if (Math.hypot(pt.rx - half, pt.ry - half) > half) continue;
         if (tv.type === 'bus') {
@@ -1070,10 +1089,25 @@ export class HudManager {
           ctx.arc(pt.rx, pt.ry, 4.2, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
-        } else {
-          ctx.fillStyle = '#fde047';
+        } else if (tv.type === 'bike' || tv.type === 'scooty' || tv.type === 'sportbike' || tv.type === 'bicycle') {
+          ctx.fillStyle = '#22d3ee';
           ctx.beginPath();
-          ctx.arc(pt.rx, pt.ry, 2.4, 0, Math.PI * 2);
+          ctx.arc(pt.rx, pt.ry, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (tv.type === 'auto') {
+          ctx.fillStyle = '#facc15';
+          ctx.beginPath();
+          ctx.arc(pt.rx, pt.ry, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (tv.type === 'truck' || tv.type === 'tempo' || tv.type === 'tractor') {
+          ctx.fillStyle = '#fb923c';
+          ctx.beginPath();
+          ctx.arc(pt.rx, pt.ry, 3.1, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = '#f8fafc';
+          ctx.beginPath();
+          ctx.arc(pt.rx, pt.ry, 2.6, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -1333,10 +1367,29 @@ export class HudManager {
       ctx.fillText('M', m.mx, m.my + 0.5);
     });
 
-    // Moving NH-53 & City traffic dots (distinct bright blue blips for active commuter Buses!)
+    // Bike Parking bays on Full Map (GIDC, Market, Station)
+    [
+      { x: 230, z: -61, lbl: 'P' },
+      { x: 92, z: -80, lbl: 'P' },
+      { x: 98, z: 14, lbl: 'P' },
+    ].forEach((bp) => {
+      const m = toMap(bp.x, bp.z);
+      ctx.fillStyle = '#0891b2';
+      ctx.strokeStyle = '#cffafe';
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.arc(m.mx, m.my, 2.2 * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(bp.lbl, m.mx, m.my + 0.4);
+    });
+
+    // Moving NH-53 & City traffic dots (cyan=bikes/scooties, yellow=autos, orange=tempos/trucks/tractors, white=cars/SUVs, blue=buses)
     if (traffic && traffic.vehicles) {
       for (let i = 0; i < traffic.vehicles.length; i++) {
         const tv = traffic.vehicles[i];
+        if (tv.activeByDensity === false && tv.mode === 'ai') continue;
         const tm = toMap(tv.x, tv.z);
         if (tv.type === 'bus') {
           ctx.fillStyle = tv.isCommuterBus ? '#38bdf8' : '#fb923c';
@@ -1346,10 +1399,25 @@ export class HudManager {
           ctx.arc(tm.mx, tm.my, 2.8 * scale, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
-        } else {
-          ctx.fillStyle = '#fde047';
+        } else if (tv.type === 'bike' || tv.type === 'scooty' || tv.type === 'sportbike' || tv.type === 'bicycle') {
+          ctx.fillStyle = '#22d3ee';
+          ctx.beginPath();
+          ctx.arc(tm.mx, tm.my, 1.7 * scale, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (tv.type === 'auto') {
+          ctx.fillStyle = '#facc15';
           ctx.beginPath();
           ctx.arc(tm.mx, tm.my, 1.9 * scale, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (tv.type === 'truck' || tv.type === 'tempo' || tv.type === 'tractor') {
+          ctx.fillStyle = '#fb923c';
+          ctx.beginPath();
+          ctx.arc(tm.mx, tm.my, 2.4 * scale, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = '#f8fafc';
+          ctx.beginPath();
+          ctx.arc(tm.mx, tm.my, 2.0 * scale, 0, Math.PI * 2);
           ctx.fill();
         }
       }

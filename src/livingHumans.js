@@ -16,6 +16,15 @@ import { sampleHeight } from './terrain.js';
 import { BUS_STOPS, RAILWAY_STATIONS, METRO_STATIONS, PHATAKS, GIDC_CONFIG } from './transitConfig.js';
 import { createShopSignTexture } from './textures.js';
 import { REMOTE_MODEL_URLS, loadCachedNpcTemplate, cloneHumanNpcInstance } from './modelLoader.js';
+import {
+  buildBikeParkingBays,
+  makeMotorcycleMesh,
+  makeScootyMesh,
+  upgradeAnchorWithGLBRider,
+  getRandomBikeColor,
+  getRandomScootyColor,
+  getRandomHelmetColor,
+} from './twoWheelers.js';
 
 const CULL_DIST = 145;
 const CULL_DIST_SQ = CULL_DIST * CULL_DIST;
@@ -50,6 +59,9 @@ const STATE_LABELS = {
   WAITING_TRANSIT: 'Waiting for Bus',
   RIDING_BUS: 'Riding Bus',
   RIDING_METRO: 'Riding Metro',
+  RIDING_BIKE_TO_WORK: 'Riding Bike',
+  DISMOUNTING_BIKE: 'Parking Bike',
+  RIDING_BIKE_HOME: 'Riding Home',
   ALIGHTING: 'Stepping Out',
   WALK_TO_WORK: 'Going to Work',
   WORKING: 'Working',
@@ -173,7 +185,9 @@ export class LivingHumansManager {
     this.railGroups = [];
     this.metroGroups = [];
     this.workers = [];
-    this.commuters = []; // ~36 live home->bus/metro->work->home agents!
+    this.commuters = []; // ~36 live home->bus/metro/bike->work->home agents!
+    this.commuterBikes = []; // 12 personal bikes/scooties parked at homes & painted bike parking bays!
+    this.bikeParkingBays = buildBikeParkingBays(this.scene);
     this.busPassengers = [];
     this.gidcDropCooldown = 0;
     this.labelsEnabled = false;
@@ -362,6 +376,19 @@ export class LivingHumansManager {
     }];
 
     const totalWorkers = 34;
+    const headMatShared = this.traffic?.headMat || new THREE.MeshStandardMaterial({ color: 0xfefce8, emissive: 0xfff3c4, emissiveIntensity: 0.6 });
+    const tailMatShared = this.traffic?.tailMat || new THREE.MeshStandardMaterial({ color: 0x991b1b, emissive: 0xef4444, emissiveIntensity: 0.5 });
+
+    const pickOpenParkingSlot = (isGidc, idx) => {
+      const bayId = isGidc ? 'bp_gidc' : (idx % 2 === 0 ? 'bp_market' : 'bp_station');
+      const bay = this.bikeParkingBays?.find((b) => b.id === bayId) || this.bikeParkingBays?.[0];
+      if (!bay) return null;
+      const open = bay.slots.find((sl) => !sl.ownerId);
+      if (!open) return null;
+      open.ownerId = `commuter_${idx}`;
+      return { x: open.x, y: open.y, z: open.z, yaw: open.yaw, bayId: bay.id };
+    };
+
     for (let i = 0; i < totalWorkers; i++) {
       const home = homePool[i % homePool.length];
       // 70% of agents work inside the 5 Vyara GIDC Industrial Units!
@@ -385,13 +412,76 @@ export class LivingHumansManager {
         state: 'idle',
       });
 
-      const initState = startStates[i % startStates.length];
+      const ownsBike = i < 12;
+      let bikeObj = null;
+      let homePark = null;
+      let workPark = null;
+      let initState = startStates[i % startStates.length];
+
+      if (ownsBike) {
+        const isScooty = i % 3 === 1;
+        const bikeColor = isScooty ? getRandomScootyColor(i) : getRandomBikeColor(i);
+        const helmetColor = getRandomHelmetColor(i);
+        const built = isScooty
+          ? makeScootyMesh(headMatShared, tailMatShared, bikeColor, { hasRider: true, helmetColor, hasBag: true })
+          : makeMotorcycleMesh(headMatShared, tailMatShared, bikeColor, { hasRider: true, helmetColor, hasBag: true, sportStyle: i % 5 === 0 });
+
+        // Upgrade mounted rider mesh cleanly to cached Avaturn/Mixamo GLB!
+        if (built.riderAnchor) {
+          upgradeAnchorWithGLBRider(built.riderAnchor, template, {
+            helmetColor,
+            clothingTint: isGidcWorker ? FACTORY_COVERALLS[i % FACTORY_COVERALLS.length] : COMMUTER_TINTS[i % COMMUTER_TINTS.length],
+            isScooty,
+            hasBag: true,
+          });
+        }
+
+        homePark = {
+          x: home.doorPos.x + 1.8,
+          z: home.doorPos.z + 1.2,
+          y: sampleHeight(home.doorPos.x + 1.8, home.doorPos.z + 1.2, false),
+          yaw: Math.PI * 0.5,
+        };
+        workPark = pickOpenParkingSlot(isGidcWorker, i) || {
+          x: spot.x + 3.5, z: spot.z + 2.5, y: sampleHeight(spot.x + 3.5, spot.z + 2.5, false), yaw: 0,
+        };
+
+        const bikeStates = ['RIDING_BIKE_TO_WORK', 'WORKING', 'RIDING_BIKE_HOME', 'AT_HOME'];
+        initState = bikeStates[i % bikeStates.length];
+        const ridingNow = initState === 'RIDING_BIKE_TO_WORK' || initState === 'RIDING_BIKE_HOME';
+        const bx = initState === 'AT_HOME' ? homePark.x : (initState === 'WORKING' ? workPark.x : (homePark.x + workPark.x) * 0.5);
+        const bz = initState === 'AT_HOME' ? homePark.z : (initState === 'WORKING' ? workPark.z : (homePark.z + workPark.z) * 0.5);
+        const by = sampleHeight(bx, bz, false);
+        const byaw = initState === 'RIDING_BIKE_TO_WORK'
+          ? Math.atan2(workPark.x - homePark.x, workPark.z - homePark.z)
+          : (initState === 'RIDING_BIKE_HOME' ? Math.atan2(homePark.x - workPark.x, homePark.z - workPark.z) : workPark.yaw);
+
+        built.mesh.position.set(bx, by, bz);
+        built.mesh.rotation.y = byaw;
+        if (built.riderAnchor) built.riderAnchor.visible = ridingNow;
+        this.scene.add(built.mesh);
+
+        bikeObj = {
+          ...built,
+          x: bx, y: by, z: bz, yaw: byaw,
+          visible: true,
+          isScooty,
+          homePark,
+          workPark,
+          bumpCooldown: 0,
+          wobbleTimer: 0,
+          ownerIdx: i,
+        };
+        this.commuterBikes.push(bikeObj);
+      }
+
       let px = spot.x, py = spot.y, pz = spot.z;
       if (initState === 'AT_HOME') { px = home.doorPos.x; py = home.doorPos.y; pz = home.doorPos.z; }
       else if (initState === 'WALK_TO_STOP') { px = (home.doorPos.x + homeStop.x) * 0.5; pz = (home.doorPos.z + homeStop.z) * 0.5; py = sampleHeight(px, pz, false); }
       else if (initState === 'WAITING_TRANSIT') { px = homeStop.x + ((i % 3) - 1) * 1.1; pz = homeStop.z + 0.5; py = sampleHeight(px, pz, false); }
       else if (initState === 'WALK_TO_WORK') { px = (workStop.x + spot.x) * 0.5; pz = (workStop.z + spot.z) * 0.5; py = sampleHeight(px, pz, false); }
       else if (initState === 'WALK_TO_RETURN_STOP') { px = (spot.x + workStop.x) * 0.5; pz = (spot.z + workStop.z) * 0.5; py = sampleHeight(px, pz, false); }
+      else if (initState === 'RIDING_BIKE_TO_WORK' || initState === 'RIDING_BIKE_HOME') { px = bikeObj.x; py = bikeObj.y; pz = bikeObj.z; }
 
       npc.group.position.set(px, py, pz);
       this.scene.add(npc.group);
@@ -407,6 +497,10 @@ export class LivingHumansManager {
         workSpot: spot,
         workMode: wp.workMode || 'inspect',
         isGidcWorker,
+        ownsBike,
+        bike: bikeObj,
+        homePark,
+        workPark,
         lifeState: initState,
         stateTimer: 4 + (i % 7) * 2.2,
         x: px,
@@ -415,10 +509,12 @@ export class LivingHumansManager {
         yaw: spot.yaw || 0,
         carryPhase: (i * 1.1) % 6.28,
         speed: 1.85 + (i % 4) * 0.22,
+        bikeSpeed: 8.5 + (i % 4) * 1.4,
       });
 
       if (i % 10 === 9) await yieldFrame();
     }
+    this.traffic?.setCommuterBikes(this.commuterBikes);
 
     // 3. GIDC MAIN GATE SECURITY GUARD (standing watch right by Security Cabin!)
     const secG = new THREE.Group();
@@ -572,6 +668,7 @@ export class LivingHumansManager {
     console.info(
       `[Vyara Living City] homes=${this.homes.length} | workers=${this.commuters.length} | aiBuses=${aiBuses} | gidcUnits=${this.gidcUnitCount} | metroBridges=${this.metroBridgeCount} | metroLiveRunning=true`
     );
+    this.traffic?.logTrafficSummary?.(this.commuterBikes.length);
   }
 
   _stepCommuterToward(c, tx, tz, dt, isVisible) {
@@ -657,18 +754,33 @@ export class LivingHumansManager {
       }
     }
 
-    // 2. Update all 34 live Home -> Stop -> Bus/Metro -> Job -> Work -> Home worker agents!
+    // 2. Update all 34 live Home -> Stop/Bike -> Bus/Metro/Parking -> Job -> Work -> Home worker agents!
     let mixerBudget = MAX_ACTIVE_MIXERS;
     for (let i = 0; i < this.commuters.length; i++) {
       const c = this.commuters[i];
       const dx = focusPos.x - c.x;
       const dz = focusPos.z - c.z;
       const near = (dx * dx + dz * dz) <= CULL_DIST_SQ;
-      const hideMesh = c.lifeState === 'RIDING_BUS' || c.lifeState === 'RIDING_METRO' || c.lifeState === 'AT_HOME';
+      const isRidingBike = c.lifeState === 'RIDING_BIKE_TO_WORK' || c.lifeState === 'RIDING_BIKE_HOME';
+      const hideMesh = c.lifeState === 'RIDING_BUS' || c.lifeState === 'RIDING_METRO' || c.lifeState === 'AT_HOME' || isRidingBike;
       c.npc.group.visible = near && !hideMesh;
 
+      if (c.ownsBike && c.bike) {
+        const bdx = focusPos.x - c.bike.x;
+        const bdz = focusPos.z - c.bike.z;
+        const bikeNear = (bdx * bdx + bdz * bdz) <= 220 * 220;
+        c.bike.mesh.visible = bikeNear;
+        c.bike.visible = true;
+        if (c.bike.riderAnchor) c.bike.riderAnchor.visible = isRidingBike;
+        if (c.bike.leanGroup) {
+          c.bike.leanGroup.rotation.z = (c.bike.wobbleTimer || 0) > 0
+            ? Math.sin(c.bike.wobbleTimer * 28) * 0.22 * Math.min(1, c.bike.wobbleTimer)
+            : 0;
+        }
+      }
+
       const pe = c.npc._physEntry;
-      if (pe && pe.reactState !== 'normal') {
+      if (pe && pe.reactState !== 'normal' && !isRidingBike) {
         if (near && pe.reactState === 'dodge') {
           applySimpleWalkPose(c.npc, dt, 3.6);
         }
@@ -679,8 +791,74 @@ export class LivingHumansManager {
         c.stateTimer -= dt;
         if (c.stateTimer <= 0) {
           c.x = c.homePos.x; c.z = c.homePos.z;
-          c.lifeState = 'WALK_TO_STOP';
+          if (c.ownsBike && c.bike) {
+            c.x = c.homePark.x; c.z = c.homePark.z;
+            c.bike.x = c.homePark.x; c.bike.z = c.homePark.z;
+            c.lifeState = 'RIDING_BIKE_TO_WORK';
+          } else {
+            c.lifeState = 'WALK_TO_STOP';
+          }
         }
+      } else if (c.lifeState === 'RIDING_BIKE_TO_WORK' || c.lifeState === 'RIDING_BIKE_HOME') {
+        const dest = c.lifeState === 'RIDING_BIKE_TO_WORK' ? c.workPark : c.homePark;
+        const b = c.bike;
+        if (!b || !dest) {
+          c.lifeState = c.lifeState === 'RIDING_BIKE_TO_WORK' ? 'WALK_TO_WORK' : 'AT_HOME';
+          continue;
+        }
+        const tx = dest.x - b.x;
+        const tz = dest.z - b.z;
+        const dist = Math.hypot(tx, tz);
+        if (dist < 1.35) {
+          b.x = dest.x; b.z = dest.z; b.colX = dest.x; b.colZ = dest.z; b.yaw = dest.yaw || 0;
+          b.y = sampleHeight(b.x, b.z, false);
+          b.mesh.position.set(b.x, b.y, b.z);
+          b.mesh.rotation.order = 'YXZ';
+          b.mesh.rotation.set(0, b.yaw, 0);
+          c.x = b.x; c.y = b.y; c.z = b.z;
+          if (c.lifeState === 'RIDING_BIKE_TO_WORK') {
+            c.lifeState = 'DISMOUNTING_BIKE';
+            c.stateTimer = 1.4;
+          } else {
+            c.lifeState = 'AT_HOME';
+            c.stateTimer = 9 + (i % 5) * 3;
+          }
+        } else {
+          const step = Math.min(dist, (c.bikeSpeed || 9.0) * dt);
+          const dirX = tx / dist;
+          const dirZ = tz / dist;
+          // True Indian LEFT-hand lane offset perpendicular to travel vector (+dirZ, -dirX)
+          const leftOff = dist > 8 ? 1.8 : 0;
+          const moveX = b.x + dirX * step;
+          const moveZ = b.z + dirZ * step;
+          b.x = moveX;
+          b.z = moveZ;
+          b.yaw = Math.atan2(dirX, dirZ);
+          const rx = moveX + dirZ * leftOff;
+          const rz = moveZ - dirX * leftOff;
+          b.colX = rx;
+          b.colZ = rz;
+          const fY = sampleHeight(rx + dirX * 0.72, rz + dirZ * 0.72, false);
+          const bY = sampleHeight(rx - dirX * 0.72, rz - dirZ * 0.72, false);
+          b.y = (fY + bY) * 0.5;
+          b.mesh.position.set(rx, b.y, rz);
+          b.mesh.rotation.order = 'YXZ';
+          b.mesh.rotation.set(-Math.atan2(fY - bY, 1.44), b.yaw, 0);
+          if (b.spinWheels && near) {
+            for (let k = 0; k < b.spinWheels.length; k++) {
+              b.spinWheels[k].mesh.rotation.x += ((c.bikeSpeed || 9.0) / b.spinWheels[k].r) * dt;
+            }
+          }
+          c.x = rx; c.y = b.y; c.z = rz;
+        }
+      } else if (c.lifeState === 'DISMOUNTING_BIKE') {
+        c.stateTimer -= dt;
+        if (near) {
+          c.y = sampleHeight(c.x, c.z, false);
+          c.npc.group.position.set(c.x, c.y, c.z);
+          applySimpleWalkPose(c.npc, dt, 1.1);
+        }
+        if (c.stateTimer <= 0) c.lifeState = 'WALK_TO_WORK';
       } else if (c.lifeState === 'WALK_TO_STOP') {
         if (this._stepCommuterToward(c, c.homeStop.x, c.homeStop.z, dt, near)) {
           c.lifeState = 'WAITING_TRANSIT';
@@ -745,8 +923,9 @@ export class LivingHumansManager {
           c.lifeState = 'WALK_TO_RETURN_STOP';
         }
       } else if (c.lifeState === 'WALK_TO_RETURN_STOP') {
-        if (this._stepCommuterToward(c, c.workStop.x, c.workStop.z, dt, near)) {
-          c.lifeState = 'WALK_HOME';
+        const retTarget = (c.ownsBike && c.workPark) ? c.workPark : c.workStop;
+        if (this._stepCommuterToward(c, retTarget.x, retTarget.z, dt, near)) {
+          c.lifeState = (c.ownsBike && c.bike) ? 'RIDING_BIKE_HOME' : 'WALK_HOME';
         }
       } else if (c.lifeState === 'WALK_HOME') {
         if (this._stepCommuterToward(c, c.homePos.x, c.homePos.z, dt, near)) {
