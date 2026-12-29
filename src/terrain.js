@@ -299,6 +299,9 @@ function getNaturalGroundHeight(x, z) {
 
 // Combined height & surface query used by BOTH 3D geometry & 4-wheel suspension physics
 export function sampleSurface(x, z, includeRamps = true) {
+  if (_terrainOverride?.sampleSurface) {
+    return _terrainOverride.sampleSurface(x, z, includeRamps);
+  }
   const hw = getHighwayInfo(x, z);
   const dirtMain = samplePolyline(SMOOTH_DIRT_MAIN, x, z);
   const dirtSpur = samplePolyline(SMOOTH_DIRT_SPUR, x, z);

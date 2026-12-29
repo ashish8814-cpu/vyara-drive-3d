@@ -373,3 +373,109 @@ export function buildRangerJeepMesh() {
 
   return { mesh: g, spinWheels, halfWidth: 0.96, halfLength: 2.02, height: 2.18 };
 }
+
+export function buildBoarRig() {
+  const root = new THREE.Group();
+  const coat = mat(0x3f2e21, 0.94);
+  const tusk = mat(0xfef3c7, 0.4);
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.46, 1.02), coat);
+  torso.position.set(0, 0.56, 0);
+  torso.castShadow = true;
+  const neckPivot = new THREE.Group();
+  neckPivot.position.set(0, 0.56, 0.48);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.34, 0.44), coat);
+  head.position.set(0, -0.02, 0.16);
+  const snout = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.22), mat(0x291e16, 0.9));
+  snout.position.set(0, -0.08, 0.42);
+  [-0.14, 0.14].forEach((tx) => {
+    const tk = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.12, 0.05), tusk);
+    tk.position.set(tx, -0.04, 0.44);
+    neckPivot.add(tk);
+  });
+  neckPivot.add(head, snout);
+  const legs = [];
+  [[-0.18, 0.40, 0.34], [0.18, 0.40, 0.34], [-0.18, 0.40, -0.34], [0.18, 0.40, -0.34]].forEach(([lx, ly, lz]) => {
+    const p = new THREE.Group(); p.position.set(lx, ly, lz);
+    const l = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.40, 0.12), coat); l.position.y = -0.20;
+    p.add(l); root.add(p); legs.push(p);
+  });
+  root.add(torso, neckPivot);
+  return { root, legs, neckPivot, radius: 0.72, height: 0.95 };
+}
+
+export function buildNilgaiRig() {
+  const root = new THREE.Group();
+  const coat = mat(0x64748b, 0.88);
+  const white = mat(0xf1f5f9, 0.9);
+  const dark = mat(0x1e293b, 0.9);
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.62, 1.48), coat);
+  torso.position.set(0, 1.15, 0);
+  torso.castShadow = true;
+  const neckPivot = new THREE.Group();
+  neckPivot.position.set(0, 1.28, 0.64);
+  const neck = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.66, 0.32), coat);
+  neck.position.set(0, 0.32, 0.12);
+  neck.rotation.x = 0.28;
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.24, 0.46), coat);
+  head.position.set(0, 0.64, 0.28);
+  [-0.08, 0.08].forEach((hx) => {
+    const horn = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.04, 0.22, 6), dark);
+    horn.position.set(hx, 0.80, 0.18);
+    neckPivot.add(horn);
+  });
+  neckPivot.add(neck, head);
+  const legs = [];
+  [[-0.24, 0.86, 0.52], [0.24, 0.86, 0.52], [-0.24, 0.86, -0.52], [0.24, 0.86, -0.52]].forEach(([lx, ly, lz]) => {
+    const p = new THREE.Group(); p.position.set(lx, ly, lz);
+    const l = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.62, 0.14), coat); l.position.y = -0.31;
+    const sock = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.24, 0.15), white); sock.position.y = -0.74;
+    p.add(l, sock); root.add(p); legs.push(p);
+  });
+  root.add(torso, neckPivot);
+  return { root, legs, neckPivot, radius: 0.78, height: 1.9 };
+}
+
+export function buildFoxRig() {
+  const root = new THREE.Group();
+  const fur = mat(0xc2410c, 0.86);
+  const tip = mat(0xfefce8, 0.9);
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.28, 0.76), fur);
+  torso.position.set(0, 0.44, 0);
+  const neckPivot = new THREE.Group();
+  neckPivot.position.set(0, 0.52, 0.34);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.20, 0.28), fur);
+  head.position.set(0, 0.04, 0.12);
+  const snout = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.10, 0.20), fur);
+  snout.position.set(0, -0.02, 0.30);
+  [-0.08, 0.08].forEach((ex) => {
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 4), fur);
+    ear.position.set(ex, 0.18, 0.06);
+    neckPivot.add(ear);
+  });
+  neckPivot.add(head, snout);
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.52), fur);
+  tail.position.set(0, 0.42, -0.58);
+  tail.rotation.x = 0.2;
+  const tailTip = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.13, 0.16), tip);
+  tailTip.position.set(0, 0.37, -0.84);
+  const legs = [];
+  [[-0.12, 0.32, 0.26], [0.12, 0.32, 0.26], [-0.12, 0.32, -0.26], [0.12, 0.32, -0.26]].forEach(([lx, ly, lz]) => {
+    const p = new THREE.Group(); p.position.set(lx, ly, lz);
+    const l = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.32, 0.08), fur); l.position.y = -0.16;
+    p.add(l); root.add(p); legs.push(p);
+  });
+  root.add(torso, neckPivot, tail, tailTip);
+  return { root, legs, neckPivot, tail, radius: 0.48, height: 0.72 };
+}
+
+export function buildDuckRig() {
+  const root = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.20, 0.46), mat(0x92400e, 0.8));
+  body.position.set(0, 0.14, 0);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.20), mat(0x166534, 0.4));
+  head.position.set(0, 0.30, 0.20);
+  const bill = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.06, 0.14), mat(0xfacc15, 0.4));
+  bill.position.set(0, 0.26, 0.34);
+  root.add(body, head, bill);
+  return { root, radius: 0.32, height: 0.42 };
+}

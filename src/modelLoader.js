@@ -27,16 +27,33 @@ const sharedLoader = new GLTFLoader();
 sharedLoader.setCrossOrigin('anonymous');
 sharedLoader.setDRACOLoader(dracoLoader);
 
+THREE.Cache.enabled = true;
+
 const modelCache = new Map();
+let persistentHumanGLTF = null;
+let persistentHumanStatus = 'loading';
+
+export function getHumanModelCacheStatus() {
+  if (persistentHumanGLTF) return 'glb_cached';
+  return persistentHumanStatus;
+}
 
 function loadRawGLTF(url) {
   if (!modelCache.has(url)) {
     const promise = new Promise((resolve) => {
       sharedLoader.load(
         url,
-        (gltf) => resolve(gltf),
+        (gltf) => {
+          if (url === REMOTE_MODEL_URLS.customPlayer && gltf?.scene) {
+            gltf.__persistentCache = true;
+            persistentHumanGLTF = gltf;
+            persistentHumanStatus = 'glb_cached';
+          }
+          resolve(gltf);
+        },
         undefined,
         (err) => {
+          if (url === REMOTE_MODEL_URLS.customPlayer) persistentHumanStatus = 'procedural_fallback';
           console.info(`[modelLoader] Could not load GLB (${url}), falling back to procedural mesh.`, err?.message || err);
           resolve(null);
         }

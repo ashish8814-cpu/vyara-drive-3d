@@ -916,15 +916,46 @@ export class HudManager {
       ctx.stroke();
     }
 
-    // Wildlife paw dots (subtle warm amber)
+    // Wildlife dots (subtle warm amber; predators orange-red, elephants larger) + nearby paw alert badge within 55m
+    let nearestWild = null;
+    let nearestWildD = 55;
     if (jd?.animals) {
-      ctx.fillStyle = 'rgba(251,191,36,0.72)';
       for (let i = 0; i < jd.animals.length; i++) {
         const a = jd.animals[i];
+        const dw = Math.hypot(a.x - activeX, a.z - activeZ);
+        if (dw < nearestWildD) {
+          nearestWildD = dw;
+          nearestWild = a;
+        }
         const pt = toR(a.x, a.z);
+        const isPred = a.kind === 'tiger' || a.kind === 'leopard';
+        ctx.fillStyle = isPred ? 'rgba(249,115,22,0.92)' : a.kind === 'elephant' ? 'rgba(251,191,36,0.95)' : 'rgba(253,224,71,0.74)';
         ctx.beginPath();
-        ctx.arc(pt.rx, pt.ry, a.kind === 'elephant' ? 3.2 : 1.9, 0, Math.PI * 2);
+        ctx.arc(pt.rx, pt.ry, a.kind === 'elephant' ? 3.5 : (isPred ? 2.6 : 1.9), 0, Math.PI * 2);
         ctx.fill();
+      }
+      if (nearestWild) {
+        const np = toR(nearestWild.x, nearestWild.z);
+        const pulse = 5.5 + Math.sin(performance.now() * 0.008) * 1.6;
+        ctx.strokeStyle = 'rgba(251,191,36,0.85)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(np.rx, np.ry, pulse, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Compact wildlife alert badge at top inside radar rim
+        ctx.fillStyle = 'rgba(120,53,15,0.88)';
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(half - 24, 8, 48, 13, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        ctx.font = '800 7.5px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🐾 WILD', half, 14.8);
       }
     }
 
@@ -941,10 +972,16 @@ export class HudManager {
       }
     }
 
-    // Landmark pins: Waterfall (blue W), Watchtower (orange T), Summit (gold ▲)
+    // Landmark pins: Vyara Exit Gate (green V), Waterfall (blue W), Watchtower (orange T), Summit (gold S)
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = '900 8px system-ui, sans-serif';
+    if (jd?.baseExitGate) {
+      const p = toR(jd.baseExitGate.x, jd.baseExitGate.z);
+      ctx.fillStyle = '#16a34a'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(p.rx, p.ry, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.fillText('V', p.rx, p.ry + 0.5);
+    }
     if (jd?.waterfall) {
       const p = toR(jd.waterfall.x, jd.waterfall.z);
       ctx.fillStyle = '#0ea5e9'; ctx.beginPath(); ctx.arc(p.rx, p.ry, 6, 0, Math.PI * 2); ctx.fill();
@@ -1430,11 +1467,12 @@ export class HudManager {
         ctx.strokeStyle = '#374151'; ctx.lineWidth = 4.6; ctx.stroke();
       }
       if (jd.animals) {
-        ctx.fillStyle = 'rgba(251,191,36,0.78)';
         for (let i = 0; i < jd.animals.length; i++) {
           const a = jd.animals[i];
+          const isPred = a.kind === 'tiger' || a.kind === 'leopard';
+          ctx.fillStyle = isPred ? 'rgba(249,115,22,0.92)' : a.kind === 'elephant' ? 'rgba(251,191,36,0.95)' : 'rgba(253,224,71,0.78)';
           const p = toM(a.x, a.z);
-          ctx.beginPath(); ctx.arc(p.mx, p.my, a.kind === 'elephant' ? 4.2 : 2.6, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(p.mx, p.my, a.kind === 'elephant' ? 4.4 : (isPred ? 3.2 : 2.6), 0, Math.PI * 2); ctx.fill();
         }
       }
       if (jd.coins) {
@@ -1454,6 +1492,7 @@ export class HudManager {
         ctx.fillStyle = fg; ctx.fillText(ch, p.mx, p.my + 0.5);
         ctx.fillStyle = '#f8fafc'; ctx.fillText(lbl, p.mx, p.my + 18);
       };
+      if (jd.baseExitGate) drawBadge(jd.baseExitGate.x, jd.baseExitGate.z, '#16a34a', '#fff', 'V', 'To Vyara');
       if (jd.teleports?.base) drawBadge(jd.teleports.base.x, jd.teleports.base.z, '#15803d', '#fff', 'G', 'Checkpost');
       if (jd.waterfall) drawBadge(jd.waterfall.x, jd.waterfall.z, '#0ea5e9', '#fff', 'W', 'Zarnu Pul');
       if (jd.watchtower) drawBadge(jd.watchtower.x, jd.watchtower.z, '#f59e0b', '#111827', 'T', 'Watchtower');

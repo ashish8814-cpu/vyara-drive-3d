@@ -87,8 +87,16 @@ export class InputController {
     });
 
     window.addEventListener('blur', () => {
-      Object.keys(this.state).forEach((k) => { this.state[k] = false; });
+      this.clearAll();
     });
+  }
+
+  clearAll() {
+    Object.keys(this.state).forEach((k) => { this.state[k] = false; });
+    document.querySelectorAll('.touch-btn.is-active, .hud-btn.is-active').forEach((el) => {
+      el.classList.remove('is-active');
+    });
+    this.dragging = false;
   }
 
   bindTouchButtons() {

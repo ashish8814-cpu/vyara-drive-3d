@@ -121,6 +121,42 @@ export class VehiclePhysics {
     this.engineStalled = false;
   }
 
+  resetMotionState(x, z, yaw, groundY) {
+    this.x = x;
+    this.z = z;
+    this.yaw = yaw || 0;
+    const baseY = Number.isFinite(groundY) ? groundY : sampleSurface(x, z).height;
+    this.y = baseY + (this.p.meshGroundAnchored ? 0.03 : this.d.rideHeight + 0.08);
+    this.wheelHeights = [baseY, baseY, baseY, baseY];
+    this.wheelCompressions = [0, 0, 0, 0];
+    this.vx = 0;
+    this.vy = 0;
+    this.vz = 0;
+    this.yawRate = 0;
+    this.steer = 0;
+    this.speed = 0;
+    this.forwardSpeed = 0;
+    this.lateralSpeed = 0;
+    this.bodyPitch = 0;
+    this.bodyRoll = 0;
+    this.pitchVel = 0;
+    this.rollVel = 0;
+    this.airborne = false;
+    this.airTime = 0;
+    this.onRamp = false;
+    this.rampLaunched = false;
+    this.nitroActive = false;
+    this.isBraking = false;
+    this.isDrifting = false;
+    this.skidAmount = 0;
+    this.lastBumpEvent = 0;
+    this.waterZone = 'dry';
+    this.waterDepth = 0;
+    this.waterBody = null;
+    this.engineStalled = false;
+    this.accum = 0;
+  }
+
   update(dt, input, rainFactor = 0, collisionWorld = null) {
     // Clamp frame dt & sub-step at 120Hz for rock-solid suspension springs
     const safeDt = Math.min(dt, 0.05);
@@ -297,7 +333,9 @@ export class VehiclePhysics {
     }
 
     // Track stunt ramp contact & launch cleanly off the high lip with parabolic hang-time!
-    const centerSample = sampleSurface(this.x, this.z, true);
+    const centerSample = collisionWorld?.isSeparateMap
+      ? centerGroundSample
+      : sampleSurface(this.x, this.z, true);
     const wasOnRamp = this.onRamp;
     this.onRamp = centerSample.bumpType === 'ramp';
     if (this.onRamp && centerSample.rampSlope) {
@@ -490,8 +528,8 @@ export class VehiclePhysics {
     this.x += this.vx * dt;
     this.z += this.vz * dt;
 
-    // Gentle world boundary guard inside Western Ghats mountain ring (expanded for Saputara Viewpoint!)
-    const maxBound = WORLD_CONFIG.halfSize - 68;
+    // Gentle world boundary guard inside active map bounds (Vyara ±392m, Jungle ±296m)
+    const maxBound = collisionWorld?.mapHalfBound || (WORLD_CONFIG.halfSize - 68);
     if (Math.abs(this.x) > maxBound) {
       this.x = Math.sign(this.x) * maxBound;
       this.vx *= -0.35;

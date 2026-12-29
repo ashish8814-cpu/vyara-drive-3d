@@ -11,6 +11,10 @@ import {
   buildBigCatRig,
   buildFlappingBird,
   buildRangerJeepMesh,
+  buildBoarRig,
+  buildNilgaiRig,
+  buildFoxRig,
+  buildDuckRig,
 } from './jungleAnimals.js';
 import { resolveObb2D } from './traffic.js';
 
@@ -160,6 +164,8 @@ function makeWaterfallTexture() {
 export class JungleCollisionWorld {
   constructor(map) {
     this.map = map;
+    this.isSeparateMap = true;
+    this.mapHalfBound = HALF_SIZE - 14;
     this.obbs = [];
     this.cylinders = [];
     this.grid = new Map();
@@ -545,13 +551,13 @@ export class JungleHillMap {
       const rx = -tz;
       const rz = tx;
 
-      // Widen hairpins gracefully so ST buses & heavy trucks turn without falling off!
+      // Widen road & hairpins gracefully so ST buses & heavy trucks turn without falling off!
       const isWaterfallBridge = distAcc > this.roadTotalLen * 0.40 && distAcc < this.roadTotalLen * 0.44;
       const isHairpin =
         (p.x < -140 && p.z > 75 && p.z < 128) ||
         (p.x > 142 && p.z > -22 && p.z < 30) ||
         (p.x < -112 && p.z < -58 && p.z > -115);
-      const halfWidth = isHairpin ? 6.4 : 4.9;
+      const halfWidth = isHairpin ? 6.6 : 5.1;
 
       const s = { x: p.x, y: p.y, z: p.z, tx, tz, rx, rz, halfWidth, isBridge: isWaterfallBridge, isHairpin, distAlong: distAcc };
       this.roadSamples.push(s);
@@ -571,13 +577,16 @@ export class JungleHillMap {
       }
     }
 
-    // Set exact landmark teleport coordinates straight from the spline!
+    // Set exact landmark teleport & Vyara border exit gate coordinates straight from the spline!
+    const exitS = this.roadSamples[4];
     const baseS = this.roadSamples[14];
     const wfS = this.roadSamples[Math.floor(steps * 0.42)];
     const wtS = this.roadSamples[Math.floor(steps * 0.68)];
     const smS = this.roadSamples[steps - 1];
+    this.baseExitGate = { x: exitS.x, z: exitS.z, yaw: Math.atan2(exitS.tx, exitS.tz) + Math.PI };
     this.waterfallSample = wfS;
     this.watchtowerSample = wtS;
+    this.ducks = [];
     this.teleports = {
       base: { name: 'Base Checkpost', x: baseS.x, z: baseS.z, yaw: Math.atan2(baseS.tx, baseS.tz) },
       waterfall: { name: 'Waterfall Bridge (Zarnu Pul)', x: wfS.x - wfS.tx * 16, z: wfS.z - wfS.tz * 16, yaw: Math.atan2(wfS.tx, wfS.tz) },
@@ -672,10 +681,10 @@ export class JungleHillMap {
 
         // EXACT vertex carving strictly beneath the ghat road bed & bridge approaches (ZERO grass poking through asphalt!)
         const nr = this.nearestRoadSample(x, z);
-        if (nr && nr.dist < nr.sample.halfWidth + 16) {
+        if (nr && nr.dist < nr.sample.halfWidth + 17) {
           const s = nr.sample;
-          const rw = 1 - smoothstep(s.halfWidth + 2.4, s.halfWidth + 15.5, nr.dist);
-          const targetY = s.isBridge ? (s.y - 3.2) : (s.y - 0.18);
+          const rw = 1 - smoothstep(s.halfWidth + 3.4, s.halfWidth + 16.5, nr.dist);
+          const targetY = s.isBridge ? (s.y - 3.2) : (s.y - 0.42);
           h = h * (1 - rw) + targetY * rw;
         }
 
@@ -766,6 +775,26 @@ export class JungleHillMap {
       getGroundHeight: (x, z) => this.sampleBarycentricTerrainY(x, z),
       getRoadSurfaceHeight: (x, z) => this.sampleHeight(x, z),
       sampleWaterZone: (x, z, gy) => this.sampleWaterZone(x, z, gy),
+      sampleSurface: (x, z) => {
+        const nr = this.nearestRoadSample(x, z);
+        const onRoad = nr && nr.dist <= nr.sample.halfWidth + 0.5;
+        const height = this.sampleHeight(x, z);
+        const surface = onRoad ? (nr.sample.isBridge ? 'asphalt' : 'ghat') : (height > 55 ? 'dirt' : 'grass');
+        return {
+          height,
+          surface,
+          bumpType: null,
+          rampSlope: 0,
+          roadDist: nr ? nr.dist : 99,
+          hwDist: 999,
+          ghatDist: nr ? nr.dist : 99,
+          gamDist: 999,
+          beachRoadDist: 999,
+          townRoadDist: 999,
+          railDist: 999,
+          onChowk: false,
+        };
+      },
     };
   }
 
@@ -774,6 +803,8 @@ export class JungleHillMap {
     const verts = [];
     const uvs = [];
     const indices = [];
+    const shVerts = [];
+    const shIndices = [];
 
     for (let i = 0; i < n; i++) {
       const s = this.roadSamples[i];
@@ -783,9 +814,24 @@ export class JungleHillMap {
       verts.push(s.x + s.rx * hw, y, s.z + s.rz * hw);
       uvs.push(0, s.distAlong * 0.10);
       uvs.push(1, s.distAlong * 0.10);
+
+      // Smooth beveled dirt/grass shoulder banks extending +2.4m past asphalt edge down into mountain slope!
+      const sw = hw + 2.4;
+      const yEdge = s.y - 0.02;
+      const yDrop = s.isBridge ? (s.y - 0.45) : (s.y - 0.92);
+      shVerts.push(s.x - s.rx * sw, yDrop, s.z - s.rz * sw);
+      shVerts.push(s.x - s.rx * (hw - 0.15), yEdge, s.z - s.rz * (hw - 0.15));
+      shVerts.push(s.x + s.rx * (hw - 0.15), yEdge, s.z + s.rz * (hw - 0.15));
+      shVerts.push(s.x + s.rx * sw, yDrop, s.z + s.rz * sw);
+
       if (i < n - 1) {
         const b = i * 2;
         indices.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+        const sb = i * 4;
+        // Left shoulder quad
+        shIndices.push(sb, sb + 4, sb + 1, sb + 1, sb + 4, sb + 5);
+        // Right shoulder quad
+        shIndices.push(sb + 2, sb + 6, sb + 3, sb + 3, sb + 6, sb + 7);
       }
     }
     const geo = new THREE.BufferGeometry();
@@ -805,6 +851,20 @@ export class JungleHillMap {
     const roadMesh = new THREE.Mesh(this._track(geo), roadMat);
     roadMesh.receiveShadow = true;
     this.root.add(roadMesh);
+
+    const shGeo = new THREE.BufferGeometry();
+    shGeo.setAttribute('position', new THREE.Float32BufferAttribute(shVerts, 3));
+    shGeo.setIndex(shIndices);
+    shGeo.computeVertexNormals();
+    const shMat = this._track(new THREE.MeshStandardMaterial({
+      color: 0x5f5139,
+      roughness: 0.96,
+      metalness: 0.0,
+      side: THREE.DoubleSide,
+    }));
+    const shMesh = new THREE.Mesh(this._track(shGeo), shMat);
+    shMesh.receiveShadow = true;
+    this.root.add(shMesh);
 
     // Cliffside Concrete/Stone Crash Barriers along steep outer drops (SOLID rotated OBB colliders!)
     const railMat = this._track(new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.72 }));
@@ -862,13 +922,46 @@ export class JungleHillMap {
       this.root.add(im);
     }
 
-    // Small yellow/black kilometer marker posts every ~180m
-    for (let i = 45; i < n - 20; i += 48) {
+    // Small yellow/black kilometer marker posts every ~140m
+    for (let i = 40; i < n - 20; i += 40) {
       const s = this.roadSamples[i];
       const post = new THREE.Mesh(this._track(new THREE.BoxGeometry(0.42, 0.72, 0.24)), stripeMat);
       post.position.set(s.x - s.rx * (s.halfWidth + 1.05), s.y + 0.36, s.z - s.rz * (s.halfWidth + 1.05));
       this.root.add(post);
     }
+
+    // Two scenic hanging wooden forest arch gates along the bamboo tunnel & mid-hill climb
+    const archWood = this._track(new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 }));
+    [
+      { idx: 48, title: 'BAMBOO TUNNEL', sub: 'DRIVE SLOW • WILDLIFE CROSSING' },
+      { idx: 224, title: 'UPPER GHAT RESERVE', sub: 'WATCH FOR ELEPHANTS & DEER' },
+    ].forEach((cfg) => {
+      const s = this.roadSamples[cfg.idx];
+      if (!s) return;
+      const ayaw = Math.atan2(s.tx, s.tz);
+      const ag = new THREE.Group();
+      ag.position.set(s.x, s.y, s.z);
+      ag.rotation.y = ayaw;
+      const pxOff = s.halfWidth + 1.45;
+      [-pxOff, pxOff].forEach((px) => {
+        const pil = new THREE.Mesh(this._track(new THREE.BoxGeometry(0.68, 6.2, 0.68)), archWood);
+        pil.position.set(px, 3.1, 0);
+        pil.castShadow = true;
+        ag.add(pil);
+        this.collisionWorld.addObb(s.x + s.rx * px, s.z + s.rz * px, 0.45, 0.45, ayaw, s.y - 1, s.y + 6.5, 'wall');
+      });
+      const bTex = this._track(makeSignTexture([
+        { text: cfg.title, font: '900 34px system-ui', color: '#fde047' },
+        { text: cfg.sub, font: '700 20px system-ui', color: '#fefce8' },
+      ], '#3f2e1e', '#fefce8', '#d97706', 560, 136));
+      const beam = new THREE.Mesh(
+        this._track(new THREE.BoxGeometry(pxOff * 2 + 1.0, 1.45, 0.42)),
+        this._track(new THREE.MeshStandardMaterial({ map: bTex, roughness: 0.55 }))
+      );
+      beam.position.set(0, 5.75, 0);
+      ag.add(beam);
+      this.root.add(ag);
+    });
   }
 
   _buildCheckpost() {
@@ -944,6 +1037,41 @@ export class JungleHillMap {
     this.collisionWorld.addObb(base.x + base.rx * 9.8, base.z + base.rz * 9.8, 1.0, 2.0, yaw + 0.18, base.y - 1, base.y + 2.5, 'wall');
 
     this.root.add(g);
+
+    // Matching outward-facing "← TO VYARA CITY" border exit gate & glowing green road strip at baseExitGate!
+    const ex = this.roadSamples[4];
+    if (ex && this.baseExitGate) {
+      const eyaw = this.baseExitGate.yaw;
+      const eg = new THREE.Group();
+      eg.position.set(ex.x, ex.y, ex.z);
+      eg.rotation.y = eyaw;
+      const px = ex.halfWidth + 1.5;
+      [-px, px].forEach((sideX) => {
+        const ep = new THREE.Mesh(this._track(new THREE.BoxGeometry(0.85, 6.2, 0.85)), wood);
+        ep.position.set(sideX, 3.1, 0);
+        ep.castShadow = true;
+        eg.add(ep);
+        this.collisionWorld.addObb(ex.x + ex.rx * sideX, ex.z + ex.rz * sideX, 0.55, 0.55, eyaw, ex.y - 1, ex.y + 6.5, 'wall');
+      });
+      const exitTex = this._track(makeSignTexture([
+        { text: '← TO VYARA CITY', font: '900 36px system-ui', color: '#fde047' },
+        { text: 'DRIVE THROUGH TO RETURN TO NH-53', font: '700 20px system-ui', color: '#fefce8' },
+      ], '#14532d', '#fefce8', '#22c55e', 560, 148));
+      const exitBoard = new THREE.Mesh(
+        this._track(new THREE.BoxGeometry(px * 2 + 1.0, 1.75, 0.52)),
+        this._track(new THREE.MeshStandardMaterial({ map: exitTex, roughness: 0.44 }))
+      );
+      exitBoard.position.set(0, 5.65, 0);
+      eg.add(exitBoard);
+
+      const exitPad = new THREE.Mesh(
+        this._track(new THREE.PlaneGeometry(ex.halfWidth * 1.92, 4.2).rotateX(-Math.PI / 2)),
+        this._track(new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.36, depthWrite: false }))
+      );
+      exitPad.position.set(0, 0.09, 0);
+      eg.add(exitPad);
+      this.root.add(eg);
+    }
   }
 
   _buildWaterfallAndBridge() {
@@ -1047,13 +1175,14 @@ export class JungleHillMap {
     pad.receiveShadow = true;
     g.add(pad);
 
-    // Decorative stone parapet ring (solid short OBBs around outer rim!)
+    // Decorative stone parapet ring (solid short OBBs around outer rim, auto-open across road entrance!)
     const stone = this._track(new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.92 }));
     for (let i = 0; i < 16; i++) {
-      if (i === 10 || i === 11 || i === 12) continue; // Keep road entrance wide open!
       const a = (i / 16) * Math.PI * 2;
       const px = Math.cos(a) * 22.6;
       const pz = Math.sin(a) * 22.6;
+      const nrEnt = this.nearestRoadSample(sx + px, sz + pz);
+      if (nrEnt && nrEnt.dist < nrEnt.sample.halfWidth + 5.2) continue; // Keep road entrance wide open!
       const wall = new THREE.Mesh(this._track(new THREE.BoxGeometry(8.6, 1.15, 0.8)), stone);
       wall.position.set(px, 0.55, pz);
       wall.rotation.y = -a + Math.PI * 0.5;
@@ -1313,59 +1442,109 @@ export class JungleHillMap {
 
   _buildAnimalsAndBirds() {
     const rng = mulberry32(777);
-    const wf = this.waterfallSample || { x: 36, z: 52 };
+    const wf = this.waterfallSample || { x: 36, y: 33, z: 52, tx: 1, tz: 0, rx: 0, rz: 1 };
 
-    // 14 Spotted Deer Herds (Haran)
-    for (let i = 0; i < 14; i++) {
-      const s = this.roadSamples[28 + Math.floor((i / 14) * 260)];
+    // 15 Spotted Deer Herds (Haran) — roadside clearings & deeper forest pockets
+    for (let i = 0; i < 15; i++) {
+      const s = this.roadSamples[26 + Math.floor((i / 15) * 290)];
       const side = i % 2 === 0 ? 1 : -1;
-      const off = s.halfWidth + 5 + rng() * 14;
+      const off = i % 3 === 0 ? s.halfWidth + 3.4 + rng() * 3.8 : s.halfWidth + 7.5 + rng() * 14;
       this._spawnAnimal('deer', buildDeerRig, s.x + s.rx * side * off, s.z + s.rz * side * off, { scale: 0.9 + rng() * 0.25, speed: 1.8, fleeSpeed: 8.8 });
     }
 
-    // 4 Wild Elephants (Hathi) near waterfall stream valley & lower bend
-    [[wf.x + 18, wf.z - 14], [wf.x + 26, wf.z + 18], [-82, 168], [-94, 178]].forEach(([ex, ez]) => {
-      this._spawnAnimal('elephant', buildElephantRig, ex, ez, { scale: 0.95 + rng() * 0.16, speed: 1.15, fleeSpeed: 3.2 });
+    // 4 Wild Elephants (Hathi) — 3 adults + 1 calf near Zarnu Pul waterfall valley & lower bend
+    [
+      { x: wf.x - wf.rx * 18 + wf.tx * 8, z: wf.z - wf.rz * 18 + wf.tz * 8, scale: 1.06 },
+      { x: wf.x - wf.rx * 22 + wf.tx * 13, z: wf.z - wf.rz * 22 + wf.tz * 13, scale: 0.56 }, // cute calf!
+      { x: -82, z: 168, scale: 1.02 },
+      { x: -94, z: 178, scale: 0.96 },
+    ].forEach((e) => {
+      this._spawnAnimal('elephant', buildElephantRig, e.x, e.z, { scale: e.scale, speed: 1.15, fleeSpeed: 3.2 });
     });
 
-    // 6 Indian Peacocks (Mor) near sunlit clearings & summit bend
-    for (let i = 0; i < 6; i++) {
-      const s = this.roadSamples[60 + Math.floor((i / 6) * 280)];
+    // 7 Indian Peacocks (Mor) near sunlit clearings & summit bend
+    for (let i = 0; i < 7; i++) {
+      const s = this.roadSamples[52 + Math.floor((i / 7) * 295)];
       const side = i % 2 === 0 ? -1 : 1;
-      this._spawnAnimal('peacock', buildPeacockRig, s.x + s.rx * side * (s.halfWidth + 3.5), s.z + s.rz * side * (s.halfWidth + 3.5), { scale: 0.95 + rng() * 0.2, speed: 1.2, fleeSpeed: 5.5 });
+      this._spawnAnimal('peacock', buildPeacockRig, s.x + s.rx * side * (s.halfWidth + 3.2 + rng() * 2.2), s.z + s.rz * side * (s.halfWidth + 3.2 + rng() * 2.2), { scale: 0.95 + rng() * 0.2, speed: 1.2, fleeSpeed: 5.5 });
     }
 
-    // 9 Monkeys (Vandra) perched near roadside barriers & rocks
-    for (let i = 0; i < 9; i++) {
-      const s = this.roadSamples[45 + Math.floor((i / 9) * 260)];
+    // 11 Monkeys / Langurs (Vandra) perched near barriers & roadside rocks
+    for (let i = 0; i < 11; i++) {
+      const s = this.roadSamples[38 + Math.floor((i / 11) * 290)];
       const side = i % 2 === 0 ? 1 : -1;
-      this._spawnAnimal('monkey', buildMonkeyRig, s.x + s.rx * side * (s.halfWidth + 2.1), s.z + s.rz * side * (s.halfWidth + 2.1), { scale: 0.9 + rng() * 0.25, speed: 1.4, fleeSpeed: 7.2 });
+      const off = s.halfWidth + 1.7 + rng() * 1.1;
+      this._spawnAnimal('monkey', buildMonkeyRig, s.x + s.rx * side * off, s.z + s.rz * side * off, { scale: 0.9 + rng() * 0.25, speed: 1.4, fleeSpeed: 7.2 });
     }
 
-    // 5 Gaur / Forest Bison
+    // 4 Indian Gaur / Forest Bison
+    for (let i = 0; i < 4; i++) {
+      const s = this.roadSamples[108 + Math.floor((i / 4) * 195)];
+      this._spawnAnimal('gaur', buildGaurRig, s.x + s.rx * (s.halfWidth + 10 + rng() * 5), s.z + s.rz * (s.halfWidth + 10 + rng() * 5), { scale: 0.95 + rng() * 0.15, speed: 1.3, fleeSpeed: 4.5 });
+    }
+
+    // 5 Wild Boars
     for (let i = 0; i < 5; i++) {
-      const s = this.roadSamples[110 + Math.floor((i / 5) * 180)];
-      this._spawnAnimal('gaur', buildGaurRig, s.x + s.rx * (s.halfWidth + 12), s.z + s.rz * (s.halfWidth + 12), { scale: 0.95 + rng() * 0.15, speed: 1.3, fleeSpeed: 4.5 });
+      const s = this.roadSamples[44 + Math.floor((i / 5) * 255)];
+      const side = i % 2 === 0 ? 1 : -1;
+      this._spawnAnimal('boar', buildBoarRig, s.x + s.rx * side * (s.halfWidth + 4.8 + rng() * 6), s.z + s.rz * side * (s.halfWidth + 4.8 + rng() * 6), { scale: 0.95 + rng() * 0.2, speed: 2.0, fleeSpeed: 7.4 });
     }
 
-    // 3 Tigers / Leopards (Vagh / Dipdo) in deeper mid-to-upper jungle pockets!
+    // 2 Tigers (Vagh) & 2 Leopards / Panthers (Dipdo) in deeper mid-to-upper jungle pockets!
     [
       { x: -75, z: -20, leopard: false },
-      { x: 112, z: -72, leopard: true },
       { x: -135, z: -120, leopard: false },
+      { x: 112, z: -72, leopard: true },
+      { x: 86, z: 12, leopard: true },
     ].forEach((p) => {
-      this._spawnAnimal('tiger', () => buildBigCatRig(p.leopard), p.x, p.z, { scale: 1.0, speed: 2.2, fleeSpeed: 6.2 });
+      this._spawnAnimal(p.leopard ? 'leopard' : 'tiger', () => buildBigCatRig(p.leopard), p.x, p.z, { scale: 1.0, speed: 2.2, fleeSpeed: 6.2 });
     });
 
-    // 16 Circling Forest Birds high over canopy & summit
-    for (let i = 0; i < 16; i++) {
+    // 4 Nilgai / Forest Antelope
+    for (let i = 0; i < 4; i++) {
+      const s = this.roadSamples[78 + Math.floor((i / 4) * 215)];
+      const side = i % 2 === 0 ? -1 : 1;
+      this._spawnAnimal('nilgai', buildNilgaiRig, s.x + s.rx * side * (s.halfWidth + 8 + rng() * 8), s.z + s.rz * side * (s.halfWidth + 8 + rng() * 8), { scale: 0.96 + rng() * 0.14, speed: 1.9, fleeSpeed: 8.6 });
+    }
+
+    // 3 Forest Foxes / Jackals
+    for (let i = 0; i < 3; i++) {
+      const s = this.roadSamples[140 + Math.floor((i / 3) * 165)];
+      const side = i % 2 === 0 ? 1 : -1;
+      this._spawnAnimal('fox', buildFoxRig, s.x + s.rx * side * (s.halfWidth + 4.2 + rng() * 5), s.z + s.rz * side * (s.halfWidth + 4.2 + rng() * 5), { scale: 1.0, speed: 2.4, fleeSpeed: 9.0 });
+    }
+
+    // 20 Circling Eagles / Hornbills / Birds high over canopy & summit
+    for (let i = 0; i < 20; i++) {
       const b = buildFlappingBird();
-      const cx = (rng() - 0.5) * 180;
-      const cz = (rng() - 0.5) * 180;
-      const r = 18 + rng() * 28;
-      const alt = 32 + rng() * 72;
+      const cx = (rng() - 0.5) * 190;
+      const cz = (rng() - 0.5) * 190;
+      const r = 18 + rng() * 30;
+      const alt = 30 + rng() * 75;
       this.root.add(b.root);
       this.birds.push({ ...b, cx, cz, r, alt, ang: rng() * 6.28, spd: 0.25 + rng() * 0.28, phase: rng() * 6.28 });
+    }
+
+    // 2 Marsh Ducks gently bobbing & gliding inside the Zarnu Pul waterfall pool!
+    const poolBaseX = wf.x - 16 * wf.rx;
+    const poolBaseZ = wf.z - 16 * wf.rz;
+    const poolY = wf.y - 2.08;
+    for (let i = 0; i < 2; i++) {
+      const d = buildDuckRig();
+      this.root.add(d.root);
+      this.ducks.push({
+        ...d,
+        cx: poolBaseX,
+        cz: poolBaseZ,
+        rx: wf.rx,
+        rz: wf.rz,
+        tx: wf.tx,
+        tz: wf.tz,
+        y: poolY,
+        ang: i * Math.PI,
+        spd: 0.42 + i * 0.12,
+        phase: i * 1.7,
+      });
     }
   }
 
@@ -1435,7 +1614,7 @@ export class JungleHillMap {
       this.fireflyMat.opacity = nightFactor > 0.2 ? (0.45 + Math.sin(this.timeSec * 3.1) * 0.25) * nightFactor : 0;
     }
 
-    // 4. Update Circling Forest Birds
+    // 4. Update Circling Forest Birds & Waterfall Pool Ducks
     for (let i = 0; i < this.birds.length; i++) {
       const b = this.birds[i];
       b.ang += b.spd * dt;
@@ -1448,8 +1627,22 @@ export class JungleHillMap {
       b.wingL.rotation.z = flap;
       b.wingR.rotation.z = -flap;
     }
+    for (let i = 0; i < this.ducks.length; i++) {
+      const d = this.ducks[i];
+      d.ang += d.spd * dt;
+      d.phase += dt * 2.8;
+      const lx = Math.cos(d.ang) * 3.8;
+      const lz = Math.sin(d.ang) * 2.1;
+      const wx = d.cx - d.rx * lx + d.tx * lz;
+      const wz = d.cz - d.rz * lx + d.tz * lz;
+      const bob = Math.sin(d.phase) * 0.04;
+      d.root.position.set(wx, d.y + bob, wz);
+      const vx = d.rx * Math.sin(d.ang) * 3.8 + d.tx * Math.cos(d.ang) * 2.1;
+      const vz = d.rz * Math.sin(d.ang) * 3.8 + d.tz * Math.cos(d.ang) * 2.1;
+      d.root.rotation.y = Math.atan2(vx, vz);
+    }
 
-    // 5. Update Wild Animals (with horn scatter, solid dynamic push-out & 105m anim cull!)
+    // 5. Update Wild Animals (with horn scatter, solid dynamic push-out & 100m anim cull!)
     const hasCar = !!(playerCar && (!playerOnFoot || !playerOnFoot.active));
     const pHW = playerCar?.d ? (playerCar.d.width || 2.0) * 0.5 : 1.0;
     const pHL = playerCar?.d ? (playerCar.d.length || 4.4) * 0.5 : 2.2;
@@ -1461,7 +1654,7 @@ export class JungleHillMap {
       a.bumpCooldown = Math.max(0, a.bumpCooldown - dt);
       const dFocus = focusPos ? Math.hypot(a.x - focusPos.x, a.z - focusPos.z) : 999;
       if (a.kind === 'elephant' && dFocus < nearestElephant) nearestElephant = dFocus;
-      if (a.kind === 'tiger' && dFocus < nearestTiger) nearestTiger = dFocus;
+      if ((a.kind === 'tiger' || a.kind === 'leopard') && dFocus < nearestTiger) nearestTiger = dFocus;
 
       a.root.visible = dFocus < 210;
       if (!a.root.visible) continue;
@@ -1508,8 +1701,8 @@ export class JungleHillMap {
       a.root.position.set(a.x, a.y, a.z);
       a.root.rotation.y = a.yaw;
 
-      // Distance-cull fine leg/trunk/fan animations beyond 105m for smooth mobile FPS!
-      if (dFocus < 105) {
+      // Distance-cull fine leg/trunk/fan animations beyond 100m for smooth mobile FPS!
+      if (dFocus < 100) {
         a.phase += dt * (moveSpd > 0.2 ? 3.5 + moveSpd * 0.9 : 1.4);
         if (a.legs) {
           const swing = moveSpd > 0.2 ? Math.sin(a.phase) * 0.45 : 0;
@@ -1632,9 +1825,11 @@ export class JungleHillMap {
     return {
       roadSamples: this.roadSamples,
       teleports: this.teleports,
+      baseExitGate: this.baseExitGate,
       waterfall: this.waterfallSample,
       watchtower: this.watchtowerSample,
       animals: this.animals,
+      ducks: this.ducks,
       coins: this.coins,
       summit: { x: 0, z: -148 },
     };
@@ -1659,6 +1854,7 @@ export class JungleHillMap {
     this.disposables = [];
     this.animals = [];
     this.birds = [];
+    this.ducks = [];
     this.rangerJeeps = [];
     this.coins = [];
     this.roadSamples = [];
