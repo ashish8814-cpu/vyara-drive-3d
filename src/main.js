@@ -161,6 +161,7 @@ class BharatDriveGame {
       onGoGidc: () => this.goToGidc(),
       onWatchMetroBridge: () => this.watchMetroBridge(),
       onToggleWorkerLabels: () => this.toggleWorkerLabels(),
+      onToggleDebugColliders: () => this.toggleDebugColliders(),
       onCloseGarage: () => this.closeGarage(),
       onGarageSelectCategory: () => this.restoreGaragePreview(),
       onGaragePreview: (cat, itemId) => this.previewGarageItem(cat, itemId),
@@ -759,9 +760,10 @@ class BharatDriveGame {
   }
 
   enforceGhatGuardrails() {
+    // Handled continuously via rotated OBB guardrail spans inside world.collisionWorld!
+    if (this.world?.collisionWorld) return;
     const rails = this.world?.ghatGuardrails;
     if (!rails || rails.length === 0 || this.player.active) return;
-    // Only check when inside the Saputara Ghat mountain corridor
     if (this.physics.x > -186 || this.physics.y < 1.2) return;
     const minDist = Math.max(1.25, (this.physics.d?.width || 2.0) * 0.52);
     const minSq = minDist * minDist;
@@ -790,7 +792,8 @@ class BharatDriveGame {
       if (vn < 0) {
         this.physics.vx -= nx * vn * 1.35;
         this.physics.vz -= nz * vn * 1.35;
-        if (Math.abs(vn) > 3.5) {
+        if (Math.abs(vn) > 3.5 && this.obstacleBumpCooldown <= 0) {
+          this.obstacleBumpCooldown = 0.24;
           this.sound.playBumpThud(Math.min(0.65, Math.abs(vn) * 0.06));
           this.cameraShake = Math.min(0.32, this.cameraShake + 0.14);
         }
@@ -799,138 +802,51 @@ class BharatDriveGame {
   }
 
   enforceBridgeGuardrails() {
-    const rails = this.world?.cityExpansion?.bridgeGuardrails;
-    if (!rails || rails.length === 0 || this.player.active) return;
-    const p = this.physics;
-    const minExtra = Math.max(1.0, (p.d?.width || 2.0) * 0.45);
-    for (let i = 0; i < rails.length; i++) {
-      const r = rails[i];
-      if (p.y < r.minY) continue; // Only catch cars actually ON the elevated bridge/flyover deck!
-      const dx = p.x - r.x;
-      const dz = p.z - r.z;
-      const minDist = r.r + minExtra;
-      const dSq = dx * dx + dz * dz;
-      if (dSq < minDist * minDist && dSq > 0.0001) {
-        const d = Math.sqrt(dSq);
-        const nx = dx / d;
-        const nz = dz / d;
-        const push = minDist - d;
-        p.x += nx * push * 1.05;
-        p.z += nz * push * 1.05;
-        const vn = p.vx * nx + p.vz * nz;
-        if (vn < 0) {
-          p.vx -= nx * vn * 1.25;
-          p.vz -= nz * vn * 1.25;
-          if (Math.abs(vn) > 3.0) {
-            this.sound.playBumpThud(Math.min(0.55, Math.abs(vn) * 0.05));
-          }
-        }
-      }
-    }
+    // Handled continuously via rotated OBB guardrail spans inside world.collisionWorld!
+    if (this.world?.collisionWorld) return;
   }
 
-  enforceWorldColliders() {
-    const colliders = this.world?.colliders;
-    if (!colliders || colliders.length === 0 || this.player.active) return;
+  enforceWorldColliders(prevX = null, prevZ = null) {
+    if (this.player.active) return;
+    const cw = this.world?.collisionWorld;
+    if (!cw) return;
     const p = this.physics;
-    const vehR = Math.max(1.05, (p.d?.width || 2.0) * 0.52);
-    const vehLen = (p.d?.length || 4.4) * 0.34;
-    const fwdX = Math.sin(p.yaw);
-    const fwdZ = Math.cos(p.yaw);
+    const sx = prevX !== null ? prevX : p.x;
+    const sz = prevZ !== null ? prevZ : p.z;
+    const vehW = p.d?.width || 2.0;
+    const vehL = p.d?.length || 4.4;
+    const vehH = p.d?.chassisHeight ? p.d.rideHeight + p.d.chassisHeight : 2.1;
 
-    // Sample two discs (front & rear bumper) for long trucks/buses so sides/nose don't ghost into toll islands or buildings!
-    const checks = vehLen > 2.1
-      ? [
-          { ox: fwdX * (vehLen * 0.55), oz: fwdZ * (vehLen * 0.55), r: vehR },
-          { ox: -fwdX * (vehLen * 0.55), oz: -fwdZ * (vehLen * 0.55), r: vehR },
-        ]
-      : [{ ox: 0, oz: 0, r: vehR }];
-
-    let hardestImpact = 0;
-    let impactX = p.x;
-    let impactZ = p.z;
-    let impactNx = 0;
-    let impactNz = 1;
-
-    for (let i = 0; i < colliders.length; i++) {
-      const c = colliders[i];
-      for (let k = 0; k < checks.length; k++) {
-        const ch = checks[k];
-        const px = p.x + ch.ox;
-        const pz = p.z + ch.oz;
-        let nx = 0;
-        let nz = 0;
-        let push = 0;
-
-        if (c.type === 'circle') {
-          const dx = px - c.x;
-          const dz = pz - c.z;
-          const minDist = ch.r + c.r;
-          const dSq = dx * dx + dz * dz;
-          if (dSq >= minDist * minDist) continue;
-          const d = Math.sqrt(dSq) || 0.001;
-          nx = dx / d;
-          nz = dz / d;
-          push = minDist - d;
-        } else {
-          // Axis-aligned solid box collider (toll islands, dhabas, fuel pumps)
-          const closestX = Math.max(c.x - c.hw, Math.min(c.x + c.hw, px));
-          const closestZ = Math.max(c.z - c.hl, Math.min(c.z + c.hl, pz));
-          const dx = px - closestX;
-          const dz = pz - closestZ;
-          const dSq = dx * dx + dz * dz;
-          if (dSq >= ch.r * ch.r) continue;
-          if (dSq > 0.0001) {
-            const d = Math.sqrt(dSq);
-            nx = dx / d;
-            nz = dz / d;
-            push = ch.r - d;
-          } else {
-            // Inside box fallback: eject toward nearest face
-            const distLeft = Math.abs(px - (c.x - c.hw));
-            const distRight = Math.abs((c.x + c.hw) - px);
-            const distBack = Math.abs(pz - (c.z - c.hl));
-            const distFront = Math.abs((c.z + c.hl) - pz);
-            const minFace = Math.min(distLeft, distRight, distBack, distFront);
-            if (minFace === distLeft) { nx = -1; nz = 0; push = distLeft + ch.r; }
-            else if (minFace === distRight) { nx = 1; nz = 0; push = distRight + ch.r; }
-            else if (minFace === distBack) { nx = 0; nz = -1; push = distBack + ch.r; }
-            else { nx = 0; nz = 1; push = distFront + ch.r; }
-          }
-        }
-
-        // Push vehicle solidly outside the obstacle
-        p.x += nx * push * 1.04;
-        p.z += nz * push * 1.04;
-
-        // Bounce & scrub tangential energy realistically
-        const vn = p.vx * nx + p.vz * nz;
-        if (vn < 0) {
-          const impact = Math.abs(vn);
-          const restitution = impact > 3.5 ? 1.24 : 1.02;
-          p.vx -= nx * vn * restitution;
-          p.vz -= nz * vn * restitution;
-          // Slight scraping slowdown along walls
-          p.vx *= 0.94;
-          p.vz *= 0.94;
-          if (impact > hardestImpact) {
-            hardestImpact = impact;
-            impactX = px - nx * ch.r;
-            impactZ = pz - nz * ch.r;
-            impactNx = nx;
-            impactNz = nz;
-          }
-        }
+    // Prevent tall buses/trucks from driving straight through low bridge undersides!
+    const surf = cw.resolveDriveSurface(p.x, p.z, p.y, vehH);
+    if (surf.blockedUnderpass) {
+      p.x = sx;
+      p.z = sz;
+      p.vx *= -0.25;
+      p.vz *= -0.25;
+      if (this.obstacleBumpCooldown <= 0) {
+        this.obstacleBumpCooldown = 0.3;
+        this.sound.playBumpThud(0.42);
+        this.cameraShake = Math.min(0.26, this.cameraShake + 0.1);
       }
+      return;
     }
 
-    if (hardestImpact > 2.2 && this.obstacleBumpCooldown <= 0) {
+    const res = cw.resolveVehicleEntity(sx, sz, p.x, p.z, p.yaw, vehW, vehL, p.y, vehH, p.vx, p.vz);
+    p.x = res.x;
+    p.z = res.z;
+    p.vx = res.vx;
+    p.vz = res.vz;
+
+    if (res.hit && res.maxImpact > 2.2 && this.obstacleBumpCooldown <= 0) {
       this.obstacleBumpCooldown = 0.24;
+      const fwdX = Math.sin(p.yaw);
+      const fwdZ = Math.cos(p.yaw);
+      const hardestImpact = res.maxImpact;
       const strength = Math.min(1, hardestImpact / 18);
-      if (hardestImpact > 6.0) {
-        // Compute local side for dent visuals
-        const relX = -(impactNx);
-        const relZ = -(impactNz);
+      if (hardestImpact > 6.5 && res.hitCategory !== 'guardrail') {
+        const relX = -res.nx;
+        const relZ = -res.nz;
         const fDot = relX * fwdX + relZ * fwdZ;
         const rDot = relX * (-fwdZ) + relZ * fwdX;
         const side = Math.abs(fDot) >= Math.abs(rDot)
@@ -939,16 +855,65 @@ class BharatDriveGame {
         this.applyCrashDamage({
           strength: strength * 0.72,
           side,
-          hitX: impactX,
+          hitX: res.hitX,
           hitY: p.y + 0.55,
-          hitZ: impactZ,
+          hitZ: res.hitZ,
         }, false);
       } else {
         this.sound.playBumpThud(Math.min(0.55, 0.16 + hardestImpact * 0.05));
         this.cameraShake = Math.min(0.28, this.cameraShake + 0.08 + hardestImpact * 0.02);
-        this.particles.emitSparks(impactX, p.y + 0.45, impactZ, 5);
+        this.particles.emitSparks(res.hitX, p.y + 0.45, res.hitZ, 5);
       }
     }
+  }
+
+  // Gently deflect vehicles sideways off the track if struck by a live WAP-7 Express / Metro coach!
+  enforceTrainCollisions() {
+    if (this.player.active) return;
+    const rs = this.world?.railwaySystem;
+    if (!rs) return;
+    const p = this.physics;
+    const vehR = Math.max(1.2, (p.d?.width || 2.0) * 0.55);
+
+    const checkAnchors = (anchors, halfW, halfL, isMetro) => {
+      if (!anchors || anchors.length === 0) return;
+      for (let i = 0; i < anchors.length; i++) {
+        const a = anchors[i];
+        if (!a || !Number.isFinite(a.x) || !Number.isFinite(a.z)) continue;
+        // Skip vertical mismatch (e.g. ground car under elevated Metro viaduct!)
+        if (Math.abs(p.y - a.y) > (isMetro ? 2.6 : 3.2)) continue;
+        const dx = p.x - a.x;
+        const dz = p.z - a.z;
+        const distSq = dx * dx + dz * dz;
+        if (distSq > (halfL + 4) * (halfL + 4)) continue;
+
+        const cosY = Math.cos(a.yaw || 0);
+        const sinY = Math.sin(a.yaw || 0);
+        const lx = dx * cosY - dz * sinY;
+        const lz = dx * sinY + dz * cosY;
+        if (Math.abs(lx) < halfW + vehR && Math.abs(lz) < halfL + vehR) {
+          // Deflect sideways perpendicular to the track so vehicle NEVER gets trapped inside a coach!
+          const sideSign = lx >= 0 ? 1 : -1;
+          const pushDist = (halfW + vehR) - Math.abs(lx) + 0.35;
+          const nx = sideSign * cosY;
+          const nz = -sideSign * sinY;
+          p.x += nx * pushDist;
+          p.z += nz * pushDist;
+          p.vx = nx * 9.5 + p.vx * 0.35;
+          p.vz = nz * 9.5 + p.vz * 0.35;
+          if (this.obstacleBumpCooldown <= 0) {
+            this.obstacleBumpCooldown = 0.35;
+            this.sound.playBumpThud(0.68);
+            this.cameraShake = Math.min(0.4, this.cameraShake + 0.22);
+            this.particles.emitSparks(p.x - nx * vehR, p.y + 0.6, p.z - nz * vehR, 8);
+          }
+          return;
+        }
+      }
+    };
+
+    checkAnchors(rs.trainState?.carAnchors, 1.7, 7.6, false);
+    checkAnchors(rs.metroState?.carAnchors, 1.5, 6.2, true);
   }
 
   cycleCamera() {
@@ -1127,6 +1092,20 @@ class BharatDriveGame {
     this.hud.showBanner(next ? 'WORKER LABELS: ON' : 'WORKER LABELS: OFF', next ? 'Showing up to 4 nearest NPCs (22m)' : 'Worker pills hidden', next ? 'is-escaped' : '', 1800);
   }
 
+  toggleDebugColliders() {
+    const cw = this.world?.collisionWorld;
+    if (!cw) return;
+    const next = cw.setDebugEnabled(!cw.debugEnabled, this.scene);
+    const lbl = document.getElementById('btn-debug-colliders-text');
+    if (lbl) lbl.textContent = `Debug Colliders: ${next ? 'ON' : 'OFF'}`;
+    this.hud.showBanner(
+      next ? 'DEBUG COLLIDERS: ON' : 'DEBUG COLLIDERS: OFF',
+      next ? 'Red: Walls • Yellow: Railings • Cyan: Pillars' : 'Wireframe outlines hidden',
+      next ? 'is-escaped' : '',
+      2000
+    );
+  }
+
   snapCamera() {
     const fwdX = Math.sin(this.physics.yaw);
     const fwdZ = Math.cos(this.physics.yaw);
@@ -1293,6 +1272,13 @@ class BharatDriveGame {
 
     const mode = CAMERA_MODES[this.cameraModeIdx];
 
+    const cw = this.world?.collisionWorld;
+    const applyCamClip = (tx, ty, tz, outVec) => {
+      if (!cw) return;
+      const pulled = cw.resolveCameraPull(tx, ty, tz, outVec.x, outVec.y, outVec.z, (cx, cz) => sampleSurface(cx, cz, false).height);
+      outVec.set(pulled.x, pulled.y, pulled.z);
+    };
+
     if (this.player.active) {
       const pl = this.player;
       const fwdX = Math.sin(pl.yaw);
@@ -1307,6 +1293,7 @@ class BharatDriveGame {
           pl.y + Math.sin(op) * d + 1.5,
           pl.z + Math.cos(oy) * Math.cos(op) * d
         );
+        applyCamClip(pl.x, pl.y + 1.35, pl.z, desiredPos);
         this.camPos.lerp(desiredPos, 1 - Math.exp(-dt * 9.5));
         this.camLook.set(pl.x, pl.y + 1.35, pl.z);
         this.camera.position.copy(this.camPos);
@@ -1318,6 +1305,7 @@ class BharatDriveGame {
           pl.y + 2.55,
           pl.z - fwdZ * 4.8
         );
+        applyCamClip(pl.x, pl.y + 1.45, pl.z, desiredPos);
         const desiredLook = new THREE.Vector3(
           pl.x + fwdX * 4.2,
           pl.y + 1.45,
@@ -1348,6 +1336,7 @@ class BharatDriveGame {
         p.y + baseHeight + Math.max(0, -p.bodyPitch * 1.5),
         p.z - fwdZ * dist
       );
+      applyCamClip(p.x, p.y + lookY, p.z, desiredPos);
       const desiredLook = new THREE.Vector3(
         p.x + fwdX * (camCfg && baseDist > 12 ? 10.5 : 7.5),
         p.y + lookY,
@@ -1380,6 +1369,7 @@ class BharatDriveGame {
         p.y + Math.sin(op) * d + (camCfg ? camCfg.lookY + 0.5 : 1.2),
         p.z + Math.cos(oy) * Math.cos(op) * d
       );
+      applyCamClip(p.x, p.y + (camCfg ? camCfg.lookY : 0.9), p.z, desiredPos);
       this.camPos.lerp(desiredPos, 1 - Math.exp(-dt * 9.5));
       this.camLook.set(p.x, p.y + (camCfg ? camCfg.lookY : 0.9), p.z);
       this.camera.position.copy(this.camPos);
@@ -1400,9 +1390,9 @@ class BharatDriveGame {
     const activeInput = lockDrive ? { gas: false, brake: false, left: false, right: false, handbrake: true, horn: false, sprint: false, jump: false } : this.input.state;
     if (this.player.active) {
       // Keep parked active vehicle settled on handbrake
-      this.physics.update(dt, { gas: false, brake: false, left: false, right: false, handbrake: true }, rainFactor);
+      this.physics.update(dt, { gas: false, brake: false, left: false, right: false, handbrake: true }, rainFactor, this.world.collisionWorld);
       if (!this.isDrowning) {
-        this.player.update(dt, activeInput, this.personalCarPos || this.physics);
+        this.player.update(dt, activeInput, this.personalCarPos || this.physics, this.world.collisionWorld);
         if (this.player.drowning) {
           this.isDrowning = true;
           this.sound.playCrashSound(0.35);
@@ -1418,10 +1408,13 @@ class BharatDriveGame {
       }
       this.updateNearbyEnterTarget();
     } else {
-      this.physics.update(dt, activeInput, rainFactor);
+      const prevX = this.physics.x;
+      const prevZ = this.physics.z;
+      this.physics.update(dt, activeInput, rainFactor, this.world.collisionWorld);
       this.enforceGhatGuardrails();
       this.enforceBridgeGuardrails();
-      this.enforceWorldColliders();
+      this.enforceWorldColliders(prevX, prevZ);
+      this.enforceTrainCollisions();
 
       // Deep-water engine stall & safe road respawn
       if (this.physics.engineStalled && !this.waterDamageTriggered && !isBusted) {

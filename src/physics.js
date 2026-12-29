@@ -122,18 +122,18 @@ export class VehiclePhysics {
     this.engineStalled = false;
   }
 
-  update(dt, input, rainFactor = 0) {
+  update(dt, input, rainFactor = 0, collisionWorld = null) {
     // Clamp frame dt & sub-step at 120Hz for rock-solid suspension springs
     const safeDt = Math.min(dt, 0.05);
     this.accum += safeDt;
     const step = 1 / 120;
     while (this.accum >= step) {
-      this.step(step, input, rainFactor);
+      this.step(step, input, rainFactor, collisionWorld);
       this.accum -= step;
     }
   }
 
-  step(dt, input, rainFactor = 0) {
+  step(dt, input, rainFactor = 0, collisionWorld = null) {
     const p = this.p;
     const d = this.d;
 
@@ -177,6 +177,7 @@ export class VehiclePhysics {
     let surfCounts = { asphalt: 0, ghat: 0, dirt: 0, grass: 0 };
     let avgGroundH = 0;
     let hitBumpStrength = 0;
+    const vehHeight = d.chassisHeight ? d.rideHeight + d.chassisHeight : 2.1;
 
     const wheelGrounds = [0, 0, 0, 0];
     for (let i = 0; i < 4; i++) {
@@ -184,7 +185,9 @@ export class VehiclePhysics {
       // Transform local offset to world XZ
       const wx = this.x - rightX * wo.lx + fwdX * wo.lz;
       const wz = this.z - rightZ * wo.lx + fwdZ * wo.lz;
-      const sample = sampleSurface(wx, wz);
+      const sample = collisionWorld
+        ? collisionWorld.resolveDriveSurface(wx, wz, this.y, vehHeight)
+        : sampleSurface(wx, wz);
       wheelGrounds[i] = sample.height;
       avgGroundH += sample.height;
       surfCounts[sample.surface] = (surfCounts[sample.surface] || 0) + 1;

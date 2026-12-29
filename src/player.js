@@ -489,7 +489,7 @@ export class PlayerCharacter {
     }
   }
 
-  update(dt, input, carPhysics) {
+  update(dt, input, carPhysics, collisionWorld = null) {
     if (!this.active) return;
 
     const turnIn = (input.left ? 1 : 0) - (input.right ? 1 : 0);
@@ -534,11 +534,25 @@ export class PlayerCharacter {
       nz = carPhysics.z + (cdz / cdist) * minCarRad;
     }
 
+    // Solid world collision for on-foot character (buildings, walls, GIDC, bridge railings, lowered phataks, trees)
+    if (collisionWorld) {
+      const pvx = fwdX * this.speed;
+      const pvz = fwdZ * this.speed;
+      const res = collisionWorld.resolveCircleEntity(nx, nz, 0.38, this.y, 1.75, pvx, pvz, 0.02);
+      nx = res.x;
+      nz = res.z;
+      if (res.hit && res.maxImpact > 0.5) {
+        this.speed = res.vx * fwdX + res.vz * fwdZ;
+      }
+    }
+
     const maxBound = WORLD_CONFIG.halfSize - 68;
     this.x = clamp(nx, -maxBound, maxBound);
     this.z = clamp(nz, -maxBound, maxBound);
 
-    const groundY = sampleHeight(this.x, this.z);
+    const groundY = collisionWorld
+      ? collisionWorld.resolveDriveSurface(this.x, this.z, this.y, 1.75).height
+      : sampleHeight(this.x, this.z);
     const absSpd = Math.abs(this.speed);
 
     if (this.swimming) {

@@ -5,10 +5,13 @@ import {
   sampleHeight,
   sampleSurface,
   getHighwayBaseHeight,
+  getHighwayInfo,
   SMOOTH_DIRT_MAIN,
   SMOOTH_DIRT_SPUR,
   SMOOTH_GHAT_ROAD,
 } from './terrain.js';
+import { getTownRoadDist } from './transitConfig.js';
+import { CollisionWorld } from './collisionWorld.js';
 import {
   createAsphaltTexture,
   createAsphaltRoughnessMap,
@@ -373,6 +376,79 @@ export class MiniIndiaWorld {
     this.railwaySystem = new RailwayAndMetroSystem(this.scene, this.nightMaterials, this.nightLights, this.colliders);
     this.npcCrowd = new NpcCrowdManager(this.scene);
     this.beacon = createWaypointBeacon(this.scene);
+
+    // Unified Broad-Phase Collision World (OBBs + Cylinders + Continuous Bridge Guardrails + Dynamic Phataks)
+    this.collisionWorld = new CollisionWorld(this.scene);
+    this.collisionWorld.ingestLegacyList(this.colliders, 'building');
+
+    // Continuous guardrail spans from City Expansion (ROB Flyover, Nadi Pul Gam, Chhotu Pul, South Pull)
+    if (this.cityExpansion?.bridgeGuardrailSegments?.length) {
+      this.cityExpansion.bridgeGuardrailSegments.forEach((seg) => {
+        this.collisionWorld.addGuardrailSegment(seg.ax, seg.az, seg.bx, seg.bz, seg.halfThick, seg.minY, seg.maxY, seg.label);
+      });
+    }
+
+    // NH-53 Nadi Pull Bridge continuous side parapet guardrails (x: 12±18, z: 210±9.8)
+    const br = WORLD_CONFIG.landmarks.bridge;
+    const brY = getHighwayBaseHeight(br.x, br.z);
+    [-9.8, 9.8].forEach((rz) => {
+      this.collisionWorld.addGuardrailSegment(br.x - 18, br.z + rz, br.x + 18, br.z + rz, 0.38, brY - 0.5, brY + 2.0, 'nh53_nadi_pull_rail');
+    });
+
+    // Missing landmark colliders (Statue Circle, Vyara Fort walls/towers, Petrol Pump office, Old Bus Stand pillars)
+    const statueLm = WORLD_CONFIG.landmarks.statueCircle;
+    if (statueLm) {
+      this.collisionWorld.addCircle({ x: statueLm.x, z: statueLm.z, r: 8.6, minY: -2, maxY: 12, category: 'pillar', label: 'allow_statue_circle' });
+    }
+    const ft = WORLD_CONFIG.landmarks.vyaraFort;
+    if (ft) {
+      const fRot = Math.PI * 0.25;
+      const fCos = Math.cos(fRot);
+      const fSin = Math.sin(fRot);
+      const fToW = (lx, lz) => ({ x: ft.x + lx * fCos + lz * fSin, z: ft.z - lx * fSin + lz * fCos });
+      const fy = sampleHeight(ft.x, ft.z, false);
+      [-6.0, 6.0].forEach((wx) => {
+        const p = fToW(wx, 0);
+        this.collisionWorld.addObb({ x: p.x, z: p.z, hw: 3.6, hl: 1.25, rotY: fRot, minY: fy, maxY: fy + 6.0, category: 'wall', label: 'vyara_fort_wall' });
+      });
+      [-9.8, 9.8].forEach((tx) => {
+        const p = fToW(tx, 0);
+        this.collisionWorld.addCircle({ x: p.x, z: p.z, r: 3.0, minY: fy, maxY: fy + 9.0, category: 'building', label: 'vyara_fort_tower' });
+      });
+    }
+    const pp = WORLD_CONFIG.landmarks.petrolPump;
+    if (pp) {
+      const pRot = pp.rotY || 0;
+      const pCos = Math.cos(pRot);
+      const pSin = Math.sin(pRot);
+      const ox = pp.x + (-7.8) * pSin;
+      const oz = pp.z + (-7.8) * pCos;
+      const py = sampleHeight(pp.x, pp.z, false);
+      // Rear office only — fuel drive-through lanes remain WIDE OPEN!
+      this.collisionWorld.addObb({ x: ox, z: oz, hw: 5.05, hl: 2.45, rotY: pRot, minY: py, maxY: py + 4.2, category: 'building', label: 'petrol_pump_office' });
+    }
+    const bs = WORLD_CONFIG.landmarks.busStand;
+    if (bs) {
+      const by = sampleHeight(bs.x, bs.z, false);
+      // Side/rear shelter pillars only — front Bus Stand driving lane remains OPEN!
+      [[-6.5, -7.2], [0, -7.2], [6.5, -7.2], [-6.5, -1.8], [0, -1.8], [6.5, -1.8]].forEach(([px, pz]) => {
+        this.collisionWorld.addCircle({ x: bs.x + px, z: bs.z + pz, r: 0.28, minY: by, maxY: by + 5.0, category: 'pillar', label: 'allow_bus_stand_pil' });
+      });
+    }
+    // Saputara Ghat continuous steel W-beam guardrail spans
+    if (this.ghatGuardrails?.length > 1) {
+      for (let i = 0; i < this.ghatGuardrails.length - 1; i++) {
+        const a = this.ghatGuardrails[i];
+        const b = this.ghatGuardrails[i + 1];
+        const d = Math.hypot(b.x - a.x, b.z - a.z);
+        if (d > 0.4 && d < 12) {
+          const ay = a.y ?? sampleHeight(a.x, a.z, false);
+          const by = b.y ?? sampleHeight(b.x, b.z, false);
+          this.collisionWorld.addGuardrailSegment(a.x, a.z, b.x, b.z, 0.26, Math.min(ay, by) - 0.6, Math.max(ay, by) + 2.2, 'ghat_rail');
+        }
+      }
+    }
+    this.collisionWorld.finalize(getHighwayInfo, getTownRoadDist);
 
     // Apply initial Golden Hour daylight mood
     this.applyAtmosphere(0);

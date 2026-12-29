@@ -1096,6 +1096,27 @@ export class RailwayAndMetroSystem {
         grp.add(tower, spire, clock);
       }
 
+      // Register solid rotated colliders for station platform edges/office/clock tower (aligned to st.yaw)
+      if (this.colliders) {
+        const sCos = Math.cos(st.yaw);
+        const sSin = Math.sin(st.yaw);
+        const toW = (lx, lz) => ({
+          x: st.trackX + lx * sCos + lz * sSin,
+          z: st.trackZ - lx * sSin + lz * sCos,
+        });
+        const pf1 = toW(st.side * 6.0, 0);
+        this.colliders.push({ type: 'obb', x: pf1.x, z: pf1.z, hw: 3.4, hl: st.length * 0.5, rotY: st.yaw, minY: baseY, maxY: baseY + 1.1, category: 'building', label: `${st.id}_pf1` });
+        const off1 = toW(st.side * 7.4, -st.length * 0.25);
+        this.colliders.push({ type: 'obb', x: off1.x, z: off1.z, hw: 1.75, hl: 4.35, rotY: st.yaw, minY: baseY, maxY: baseY + 4.4, category: 'building', label: `${st.id}_office` });
+        if (st.isMajor) {
+          const sideTrackLocalX = Math.cos(st.yaw) >= 0 ? DOUBLE_TRACK_SECTION.spacing : -DOUBLE_TRACK_SECTION.spacing;
+          const pf2 = toW(-st.side * 6.0 + sideTrackLocalX, 0);
+          this.colliders.push({ type: 'obb', x: pf2.x, z: pf2.z, hw: 3.4, hl: (st.length - 2) * 0.5, rotY: st.yaw, minY: baseY, maxY: baseY + 1.1, category: 'building', label: `${st.id}_pf2` });
+          const tow = toW(st.side * 10.8, -15.5);
+          this.colliders.push({ type: 'obb', x: tow.x, z: tow.z, hw: 1.75, hl: 1.75, rotY: st.yaw, minY: baseY, maxY: baseY + 10, category: 'building', label: `${st.id}_clock` });
+        }
+      }
+
       this.scene.add(grp);
     });
   }
@@ -1145,13 +1166,46 @@ export class RailwayAndMetroSystem {
       grp.add(cabin, cRoof);
 
       this.scene.add(grp);
-      this.phataks.push({
+      const phRec = {
         ...ph,
         arms,
         lights,
         angle: 1.38,
         closed: false,
-      });
+      };
+      this.phataks.push(phRec);
+
+      if (this.colliders) {
+        const pCos = Math.cos(ph.railYaw);
+        const pSin = Math.sin(ph.railYaw);
+        const toW = (lx, lz) => ({
+          x: ph.trackX + lx * pCos + lz * pSin,
+          z: ph.trackZ - lx * pSin + lz * pCos,
+        });
+        // Gate cabin (always solid)
+        const cabW = toW(-7.6, -barLen * 0.56 - 2.0);
+        this.colliders.push({ type: 'obb', x: cabW.x, z: cabW.z, hw: 1.3, hl: 1.5, rotY: ph.railYaw, minY: gy, maxY: gy + 3.0, category: 'building', label: `${ph.id}_cabin` });
+        // Side posts (always solid, outside driving lane edges!)
+        [-4.2, 4.2].forEach((sideX) => {
+          const postW = toW(sideX, barLen * 0.52);
+          this.colliders.push({ type: 'circle', x: postW.x, z: postW.z, r: 0.34, minY: gy, maxY: gy + 3.0, category: 'pillar', label: `${ph.id}_post` });
+          // Dynamic boom barrier OBB active ONLY while lowered/closing!
+          const barW = toW(sideX, 0);
+          this.colliders.push({
+            type: 'obb',
+            x: barW.x,
+            z: barW.z,
+            hw: 0.32,
+            hl: barLen * 0.5,
+            rotY: ph.railYaw,
+            minY: gy,
+            maxY: gy + 2.2,
+            category: 'phatak',
+            activeFn: () => phRec.closed || phRec.angle < 1.1,
+            label: `${ph.id}_barrier`,
+          });
+        });
+      }
     });
   }
 
@@ -1657,6 +1711,23 @@ export class RailwayAndMetroSystem {
       stair.position.set(px + ms.side * 1.2, -dropH * 0.5, 19.0);
       stair.rotation.x = Math.atan2(dropH, 10.5);
       grp.add(stair);
+
+      if (this.colliders) {
+        const mCos = Math.cos(ms.yaw);
+        const mSin = Math.sin(ms.yaw);
+        const toW = (lx, lz) => ({
+          x: ms.trackX + lx * mCos + lz * mSin,
+          z: ms.trackZ - lx * mSin + lz * mCos,
+        });
+        // Ground-level landing column under Metro staircase (off road lanes!)
+        const stairBot = toW(px + ms.side * 1.2, 23.8);
+        this.colliders.push({ type: 'obb', x: stairBot.x, z: stairBot.z, hw: 1.2, hl: 1.6, rotY: ms.yaw, minY: groundY, maxY: groundY + 3.2, category: 'building', label: `${ms.id}_stair_base` });
+        // Elevated platform canopy edge columns
+        [-10, 0, 10].forEach((cz) => {
+          const cw = toW(ms.side * 5.6, cz);
+          this.colliders.push({ type: 'circle', x: cw.x, z: cw.z, r: 0.28, minY: deckY, maxY: deckY + 5.0, category: 'pillar', label: `${ms.id}_col` });
+        });
+      }
 
       this.scene.add(grp);
     });

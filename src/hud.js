@@ -642,6 +642,9 @@ export class HudManager {
     document.getElementById('btn-worker-labels')?.addEventListener('click', () => {
       this.callbacks.onToggleWorkerLabels?.();
     });
+    document.getElementById('btn-debug-colliders')?.addEventListener('click', () => {
+      this.callbacks.onToggleDebugColliders?.();
+    });
     document.getElementById('btn-garage-exit')?.addEventListener('click', () => this.callbacks.onCloseGarage?.());
     this.garageActionBtn?.addEventListener('click', () => {
       this.callbacks.onGarageAction?.(this.garageCategory, this.garageSelectedItem);

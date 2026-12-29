@@ -199,7 +199,8 @@ export const EXPANSION_BUILDINGS = [
 
 export function buildCityExpansion(scene, nightMaterials, colliders) {
   const placedBuildings = [];
-  const bridgeGuardrails = []; // Solid side-wall colliders on bridges/flyovers!
+  const bridgeGuardrails = []; // Legacy point list retained for backwards safety
+  const bridgeGuardrailSegments = []; // Continuous thin rotated OBB spans!
   const signals = [];          // Cycling 4-way traffic signals
   let canalTex = null;
 
@@ -403,7 +404,10 @@ export function buildCityExpansion(scene, nightMaterials, colliders) {
         refl.position.set(mx, my + 0.92, f.z + sideZ);
         scene.add(refl);
       }
-      // Solid side guardrail collider (only catches cars ON the flyover deck!)
+      // Continuous thin rotated OBB guardrail segment (only catches entities ON the flyover deck!)
+      const minWallY = Math.min(yA, yB) - 0.15;
+      const maxWallY = Math.max(yA, yB) + 1.55;
+      bridgeGuardrailSegments.push({ ax: a.x, az: f.z + sideZ, bx: b.x, bz: f.z + sideZ, halfThick: 0.28, minY: minWallY, maxY: maxWallY, label: 'rob_pul_rail' });
       bridgeGuardrails.push({ x: mx, z: f.z + sideZ, minY: my - 1.2, r: 0.72 });
     }
   });
@@ -416,7 +420,7 @@ export function buildCityExpansion(scene, nightMaterials, colliders) {
       const pier = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.82, h, 8), concMat);
       pier.position.set(px, h * 0.5, f.z + pz);
       scene.add(pier);
-      if (colliders) colliders.push({ type: 'circle', x: px, z: f.z + pz, r: 0.9 });
+      if (colliders) colliders.push({ type: 'circle', x: px, z: f.z + pz, r: 0.82, minY: -2, maxY: topY - 0.5, category: 'pillar', label: 'allow_rob_pier' });
     });
   });
 
@@ -464,6 +468,11 @@ export function buildCityExpansion(scene, nightMaterials, colliders) {
       bulb.position.set(rx + Math.sign(rx) * 0.65, np.deckY + 4.7, lz);
       npGrp.add(lamp, bulb);
     });
+    const wxA = np.x + (rx + Math.sign(rx) * 0.82) * Math.cos(np.yaw) - (np.length * 0.5) * Math.sin(np.yaw);
+    const wzA = np.z - (rx + Math.sign(rx) * 0.82) * Math.sin(np.yaw) - (np.length * 0.5) * Math.cos(np.yaw);
+    const wxB = np.x + (rx + Math.sign(rx) * 0.82) * Math.cos(np.yaw) + (np.length * 0.5) * Math.sin(np.yaw);
+    const wzB = np.z - (rx + Math.sign(rx) * 0.82) * Math.sin(np.yaw) + (np.length * 0.5) * Math.cos(np.yaw);
+    bridgeGuardrailSegments.push({ ax: wxA, az: wzA, bx: wxB, bz: wzB, halfThick: 0.28, minY: np.deckY - 0.6, maxY: np.deckY + 1.8, label: 'nadi_pul_gam_rail' });
     for (let az = -14; az <= 14; az += 4) {
       const wx = np.x + (rx + Math.sign(rx) * 0.5) * Math.cos(np.yaw) + az * Math.sin(np.yaw);
       const wz = np.z - (rx + Math.sign(rx) * 0.5) * Math.sin(np.yaw) + az * Math.cos(np.yaw);
@@ -495,6 +504,11 @@ export function buildCityExpansion(scene, nightMaterials, colliders) {
     const stoneRail = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.68, cp.length), new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.94 }));
     stoneRail.position.set(rx, cp.deckY + 0.34, 0);
     cpGrp.add(stoneRail);
+    const cxA = cp.x + rx * Math.cos(cp.yaw) - (cp.length * 0.5) * Math.sin(cp.yaw);
+    const czA = cp.z - rx * Math.sin(cp.yaw) - (cp.length * 0.5) * Math.cos(cp.yaw);
+    const cxB = cp.x + rx * Math.cos(cp.yaw) + (cp.length * 0.5) * Math.sin(cp.yaw);
+    const czB = cp.z - rx * Math.sin(cp.yaw) + (cp.length * 0.5) * Math.cos(cp.yaw);
+    bridgeGuardrailSegments.push({ ax: cxA, az: czA, bx: cxB, bz: czB, halfThick: 0.24, minY: cp.deckY - 0.4, maxY: cp.deckY + 1.2, label: 'chhotu_pul_rail' });
   });
   scene.add(cpGrp);
 
@@ -502,6 +516,7 @@ export function buildCityExpansion(scene, nightMaterials, colliders) {
   const br2 = ROAD_BRIDGE_2;
   const br2Grp = new THREE.Group();
   const br2DeckY = sampleHeight(br2.x, br2.z, false);
+  const br2Yaw = Math.atan2(12 - 24, 210 - 176);
   br2Grp.position.set(br2.x, 0, br2.z);
   const br2Slab = new THREE.Mesh(new THREE.BoxGeometry(br2.width + 1.4, 0.75, br2.halfSpan * 1.9), darkConc);
   br2Slab.position.set(0, br2DeckY - 0.35, 0);
@@ -511,6 +526,12 @@ export function buildCityExpansion(scene, nightMaterials, colliders) {
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.48, 1.05, br2.halfSpan * 1.85), concMat);
     rail.position.set(rz, br2DeckY + 0.5, 0);
     br2Grp.add(rail);
+    const hLen = br2.halfSpan * 0.925;
+    const bxA = br2.x + rz * Math.cos(br2Yaw) - hLen * Math.sin(br2Yaw);
+    const bzA = br2.z - rz * Math.sin(br2Yaw) - hLen * Math.cos(br2Yaw);
+    const bxB = br2.x + rz * Math.cos(br2Yaw) + hLen * Math.sin(br2Yaw);
+    const bzB = br2.z - rz * Math.sin(br2Yaw) + hLen * Math.cos(br2Yaw);
+    bridgeGuardrailSegments.push({ ax: bxA, az: bzA, bx: bxB, bz: bzB, halfThick: 0.3, minY: br2DeckY - 0.6, maxY: br2DeckY + 1.8, label: 'south_pul_rail' });
   });
   [-4.2, 4.2].forEach((px) => {
     [-8, 0, 8].forEach((pz) => {
@@ -519,7 +540,7 @@ export function buildCityExpansion(scene, nightMaterials, colliders) {
       br2Grp.add(pier);
     });
   });
-  br2Grp.rotation.y = Math.atan2(12 - 24, 210 - 176);
+  br2Grp.rotation.y = br2Yaw;
   scene.add(br2Grp);
 
   // 8. Instanced Streetlights along key town road junctions
@@ -675,7 +696,18 @@ export function buildCityExpansion(scene, nightMaterials, colliders) {
 
     scene.add(g);
     if (colliders) {
-      colliders.push({ type: 'circle', x: b.x, z: b.z, r: Math.max(b.w, b.d) * 0.42 });
+      colliders.push({
+        type: 'obb',
+        x: b.x,
+        z: b.z,
+        hw: b.w * 0.5,
+        hl: b.d * 0.5,
+        rotY: b.rotY || 0,
+        minY: gy - 0.5,
+        maxY: gy + (b.h || 4) + 1.5,
+        category: 'building',
+        label: b.title || b.kind,
+      });
     }
     placedBuildings.push(b);
   });
@@ -726,6 +758,7 @@ export function buildCityExpansion(scene, nightMaterials, colliders) {
     buildings: placedBuildings,
     count: placedBuildings.length,
     bridgeGuardrails,
+    bridgeGuardrailSegments,
     signals,
     update,
   };

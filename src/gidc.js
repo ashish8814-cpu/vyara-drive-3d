@@ -164,6 +164,9 @@ export function buildGidcIndustrialArea(scene, nightMaterials, nightLights, coll
   scRoof.position.y = 3.0;
   secCab.add(scBody, scWin, scRoof);
   root.add(secCab);
+  if (colliders) {
+    colliders.push({ type: 'obb', x: cfg.securityX, z: cfg.securityZ, hw: 1.75, hl: 1.65, rotY: 0, minY: baseY, maxY: baseY + 3.2, category: 'building', label: 'gidc_security' });
+  }
 
   // Overhead Concrete Water Tank (classic Gujarat GIDC landmark!)
   const tankGrp = new THREE.Group();
@@ -173,6 +176,9 @@ export function buildGidcIndustrialArea(scene, nightMaterials, nightLights, coll
     const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 12.5, 6), concMat);
     leg.position.set(lx, 6.25, lz);
     tankGrp.add(leg);
+    if (colliders) {
+      colliders.push({ type: 'circle', x: 248 + lx, z: -90 + lz, r: 0.44, minY: baseY, maxY: baseY + 13, category: 'pillar', label: 'gidc_water_tank_leg' });
+    }
   });
   const drum = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 3.6, 4.6, 14), concMat);
   drum.position.y = 14.5;
@@ -264,8 +270,18 @@ export function buildGidcIndustrialArea(scene, nightMaterials, nightLights, coll
 
     root.add(grp);
     if (colliders) {
-      const isRot = Math.abs(Math.sin(u.rotY)) > 0.5;
-      colliders.push({ type: 'box', x: u.x, z: u.z, hw: (isRot ? u.d : u.w) * 0.5, hl: (isRot ? u.w : u.d) * 0.5 });
+      colliders.push({
+        type: 'obb',
+        x: u.x,
+        z: u.z,
+        hw: u.w * 0.5,
+        hl: u.d * 0.5,
+        rotY: u.rotY,
+        minY: baseY,
+        maxY: baseY + u.h + 1.5,
+        category: 'building',
+        label: u.id,
+      });
     }
 
     // Export exact world-space door & work spots for living factory worker routines!
@@ -275,6 +291,21 @@ export function buildGidcIndustrialArea(scene, nightMaterials, nightLights, coll
       x: u.x + lx * cosY + lz * sinY,
       z: u.z - lx * sinY + lz * cosY,
     });
+    if (colliders) {
+      const dockPos = toWorld(0, u.d * 0.5 + 1.4);
+      colliders.push({
+        type: 'obb',
+        x: dockPos.x,
+        z: dockPos.z,
+        hw: 4.4,
+        hl: 1.4,
+        rotY: u.rotY,
+        minY: baseY,
+        maxY: baseY + 1.2,
+        category: 'building',
+        label: `${u.id}_dock`,
+      });
+    }
     const doorW = toWorld(-u.w * 0.32, u.d * 0.5 + 3.2);
     const spotA = toWorld(-2.4, u.d * 0.5 + 4.4);
     const spotB = toWorld(2.8, u.d * 0.5 + 4.6);
@@ -342,6 +373,9 @@ export function buildGidcIndustrialArea(scene, nightMaterials, nightLights, coll
       dummy.updateMatrix();
       pallets.setMatrixAt(pi++, dummy.matrix);
     }
+    if (colliders) {
+      colliders.push({ type: 'obb', x: px, z: pz, hw: 0.92, hl: 0.72, rotY: 0, minY: baseY, maxY: baseY + 0.9, category: 'prop', label: 'gidc_pallet' });
+    }
   });
   root.add(pallets);
 
@@ -361,6 +395,9 @@ export function buildGidcIndustrialArea(scene, nightMaterials, nightLights, coll
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     barrels.setMatrixAt(i, dummy.matrix);
+    if (colliders) {
+      colliders.push({ type: 'circle', x: bx, z: bz, r: 0.38, minY: baseY, maxY: baseY + 1.1, category: 'prop', label: 'gidc_barrel' });
+    }
   });
   root.add(barrels);
 
@@ -380,6 +417,9 @@ export function buildGidcIndustrialArea(scene, nightMaterials, nightLights, coll
     cm.rotation.y = ct.ry;
     cm.castShadow = true;
     root.add(cm);
+    if (colliders) {
+      colliders.push({ type: 'obb', x: ct.x, z: ct.z, hw: 3.22, hl: 1.28, rotY: ct.ry, minY: baseY, maxY: baseY + 2.7, category: 'building', label: 'gidc_container' });
+    }
   });
 
   // Amber industrial dusk/night floodlight poles (instanced poles + glowing lamps, 1 shared PointLight!)
@@ -394,6 +434,9 @@ export function buildGidcIndustrialArea(scene, nightMaterials, nightLights, coll
     dummy.position.set(fx, baseY + 8.9, fz);
     dummy.updateMatrix();
     fLamps.setMatrixAt(i, dummy.matrix);
+    if (colliders) {
+      colliders.push({ type: 'circle', x: fx, z: fz, r: 0.28, minY: baseY, maxY: baseY + 9.0, category: 'pillar', label: 'gidc_pole' });
+    }
   });
   root.add(fPoles, fLamps);
 
@@ -419,6 +462,9 @@ export function buildGidcIndustrialArea(scene, nightMaterials, nightLights, coll
     chas.position.set(0, 0.52, 0);
     tg.add(cab, cargo, chas);
     root.add(tg);
+    if (colliders) {
+      colliders.push({ type: 'obb', x: pt.x, z: pt.z, hw: 1.2, hl: 3.25, rotY: pt.ry, minY: baseY, maxY: baseY + 3.0, category: 'building', label: 'gidc_parked_truck' });
+    }
   });
 
   // 8. Rising Smokestack Puff Sprite Pool (distance-culled > 165m!)
