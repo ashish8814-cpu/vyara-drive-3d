@@ -864,8 +864,8 @@ export class HudManager {
     if (btnTxt) btnTxt.textContent = mapId === 'jungle' ? 'Select Map: Jungle Hills' : 'Select Map: Vyara City';
     const jgGrp = document.getElementById('jungle-teleport-group');
     if (jgGrp) jgGrp.style.display = mapId === 'jungle' ? 'flex' : 'none';
-    // Toggle Vyara-only quick jump buttons cleanly
-    ['btn-go-garage', 'btn-watch-train', 'btn-go-gidc', 'btn-watch-metro-bridge', 'btn-worker-labels', 'btn-traffic-density', 'btn-police-toggle', 'btn-clear-wanted'].forEach((id) => {
+    // Toggle Vyara-only quick jump buttons cleanly (Worker Labels stays available on BOTH maps!)
+    ['btn-go-garage', 'btn-watch-train', 'btn-go-gidc', 'btn-watch-metro-bridge', 'btn-traffic-density', 'btn-police-toggle', 'btn-clear-wanted'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.style.display = mapId === 'jungle' ? 'none' : '';
     });

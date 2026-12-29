@@ -17,6 +17,7 @@ import {
   buildDuckRig,
 } from './jungleAnimals.js';
 import { resolveObb2D } from './traffic.js';
+import { JungleHumanManager } from './jungleHumans.js';
 
 const MAP_SIZE = 620;
 const HALF_SIZE = MAP_SIZE * 0.5;
@@ -498,6 +499,8 @@ export class JungleHillMap {
     this._buildRangerJeeps();
     // 8. 15 Glowing Golden Wildlife Coins along climb!
     this._buildWildlifeCoins();
+    // 9. Isolated Jungle Rangers, Chai Kiosk, Waterfall Tourists, Watchtower Spotters & Summit Visitors!
+    this.humanManager = new JungleHumanManager(this, this.quality);
 
     console.info(
       `[JUNGLE MAP] trees: ${forestStats.trees}, bushes: ${forestStats.bushes}, rocks: ${forestStats.rocks}, animals: ${this.animals.length}, roadLengthM: ${Math.round(this.roadTotalLen)}, summitY: ${Math.round(this.summitY)}, roadCleared: true, separateMap: true`
@@ -1808,7 +1811,10 @@ export class JungleHillMap {
     // 8. Refresh animal debug wireframe cylinders if Debug Colliders: ON
     this.collisionWorld.updateAnimalDebugLines();
 
-    // 9. Feed distances to Web Audio jungle ambient synth
+    // 9. Update isolated Jungle Rangers, Kiosk, Waterfall Tourists, Watchtower & Summit NPCs
+    this.humanManager?.update(dt, focusPos, playerCar, playerOnFoot);
+
+    // 10. Feed distances to Web Audio jungle ambient synth
     const wfDist = this.waterfallSample && focusPos
       ? Math.hypot(focusPos.x - this.waterfallSample.x, focusPos.z - this.waterfallSample.z)
       : 999;
@@ -1819,6 +1825,25 @@ export class JungleHillMap {
       elephantDist: nearestElephant,
       tigerDist: nearestTiger,
     });
+  }
+
+  setQuality(q) {
+    this.quality = q || 'high';
+    this.humanManager?.setQuality(this.quality);
+  }
+
+  getRosterCounts() {
+    const jCount = this.humanManager?.getRosterCounts?.() || 0;
+    return {
+      total: jCount,
+      restaurant: 0,
+      home: 0,
+      work_gidc_market: 0,
+      beach_sea: 0,
+      walking_chatting: 0,
+      transit: 0,
+      jungle_roles: jCount,
+    };
   }
 
   getMapDataForHud() {
@@ -1838,11 +1863,22 @@ export class JungleHillMap {
   dispose() {
     this.sound?.updateJungleAudio?.({ dt: 0.016, active: false, waterfallDist: 999, elephantDist: 999, tigerDist: 999 });
     this.scene.remove(this.root);
+    const hasSharedCacheAncestor = (obj) => {
+      let cur = obj;
+      while (cur) {
+        if (cur.userData?.isSharedHumanCache) return true;
+        cur = cur.parent;
+      }
+      return false;
+    };
     this.root.traverse((obj) => {
+      // NEVER dispose geometries, materials, or textures belonging to the persistent cached human GLB or shared NPC props!
+      if (hasSharedCacheAncestor(obj)) return;
       if (obj.geometry) obj.geometry.dispose();
       if (obj.material) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         mats.forEach((m) => {
+          if (m.userData?.isSharedHumanCache) return;
           if (m.map) m.map.dispose();
           m.dispose();
         });
@@ -1852,6 +1888,7 @@ export class JungleHillMap {
       this.disposables[i]?.dispose?.();
     }
     this.disposables = [];
+    this.humanManager = null;
     this.animals = [];
     this.birds = [];
     this.ducks = [];

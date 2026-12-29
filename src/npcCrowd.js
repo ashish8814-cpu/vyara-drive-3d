@@ -9,10 +9,11 @@ import * as THREE from 'three';
 import { WORLD_CONFIG } from './config.js';
 import { sampleHeight } from './terrain.js';
 import {
-  REMOTE_MODEL_URLS,
+  LOCAL_MODEL_URLS,
   loadCachedNpcTemplate,
   cloneHumanNpcInstance,
 } from './modelLoader.js';
+import { createSpeechBubbleSprite, applyChattingPose } from './npcActivities.js';
 
 const CULL_DISTANCE = 150;
 const DODGE_RADIUS = 5.5;
@@ -240,7 +241,7 @@ export class NpcCrowdManager {
   }
 
   async init() {
-    const template = await loadCachedNpcTemplate(REMOTE_MODEL_URLS.customPlayer, 1.75);
+    const template = await loadCachedNpcTemplate(LOCAL_MODEL_URLS.player, 1.75);
     if (!template) return;
 
     const defs = buildZoneDefinitions();
@@ -272,6 +273,8 @@ export class NpcCrowdManager {
 
         const holder = new THREE.Group();
         holder.add(inst.root);
+        const bubble = cfg.role === 'idle' && i % 2 === 0 ? createSpeechBubbleSprite(2.04 * scaleMul) : null;
+        if (bubble) holder.add(bubble);
 
         // Soft grounded contact shadow disc (cheap mobile replacement for skinned shadow maps)
         const sh = new THREE.Mesh(this.shadowGeo, this.shadowMat);
@@ -287,6 +290,7 @@ export class NpcCrowdManager {
         const npc = {
           group: holder,
           root: inst.root,
+          bubble,
           mixer: inst.mixer,
           idleAction: inst.idleAction,
           bones: inst.bones,
@@ -316,9 +320,9 @@ export class NpcCrowdManager {
           if (npc.idleAction) npc.idleAction.enabled = false;
           npc.usingMixer = false;
           applyWalkBonePose(npc, 1.0, npc.speed, false);
-        } else if (npc.idleAction) {
-          npc.idleAction.enabled = true;
-          npc.usingMixer = true;
+        } else {
+          if (npc.idleAction) npc.idleAction.enabled = false;
+          applyChattingPose(npc, seed * 0.6, seed % 2 === 0);
         }
 
         npcList.push(npc);
@@ -345,6 +349,7 @@ export class NpcCrowdManager {
 
   update(dt, focusPos, carPos = null, carActive = false) {
     if (!this.ready || !focusPos) return;
+    const tSec = performance.now() * 0.001;
 
     for (let zi = 0; zi < this.zones.length; zi++) {
       const zone = this.zones[zi];
@@ -367,6 +372,10 @@ export class NpcCrowdManager {
       const npcs = zone.npcs;
       for (let i = 0; i < npcs.length; i++) {
         const n = npcs[i];
+        const pDist = Math.hypot(n.x - focusPos.x, n.z - focusPos.z);
+        if (n.bubble) {
+          n.bubble.visible = pDist < 22 && Math.sin(tSec * 0.8 + n.phase) > -0.25;
+        }
         const pe = n._physEntry;
         if (pe && pe.reactState !== 'normal') {
           if (pe.reactState === 'dodge') {
@@ -416,20 +425,17 @@ export class NpcCrowdManager {
         // Strict zone safety clamp (keeps NPCs off deep water, cliff edges & main vehicle lanes!)
         zone.clamp(n);
 
-        // Animate skeleton smoothly: real AnimationMixer for idle/chatting, quaternion stride for walk/dodge
-        if (n.dodging || n.role === 'walk') {
-          if (n.usingMixer && n.idleAction) {
-            n.idleAction.enabled = false;
-            n.usingMixer = false;
+        // Skip bone math beyond 68m for mobile FPS
+        if (pDist <= 68) {
+          if (n.dodging || n.role === 'walk') {
+            if (n.usingMixer && n.idleAction) {
+              n.idleAction.enabled = false;
+              n.usingMixer = false;
+            }
+            applyWalkBonePose(n, dt, n.dodging ? 4.2 : n.speed, n.dodging);
+          } else {
+            applyChattingPose(n, tSec, Math.sin(tSec * 0.75 + n.phase) > -0.2);
           }
-          applyWalkBonePose(n, dt, n.dodging ? 4.2 : n.speed, n.dodging);
-        } else if (n.mixer && n.idleAction) {
-          if (!n.usingMixer) {
-            n.idleAction.enabled = true;
-            n.idleAction.reset().play();
-            n.usingMixer = true;
-          }
-          n.mixer.update(dt);
         }
 
         n.group.position.set(n.x, zone.groundY(n.x, n.z), n.z);

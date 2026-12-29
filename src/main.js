@@ -21,7 +21,7 @@ import { saveManager } from './saveManager.js';
 import { getGarageItem, makeItemKey } from './garageConfig.js';
 import { LivingHumansManager } from './livingHumans.js';
 import { NpcPhysicsManager } from './npcPhysics.js';
-import { getHumanModelCacheStatus } from './modelLoader.js';
+import { getHumanModelCacheStatus, logHumanModelReady } from './modelLoader.js';
 
 const CAMERA_MODES = ['Chase', 'Hood', 'Orbit'];
 const TIME_MODES = ['day', 'sunset', 'night', 'auto'];
@@ -995,6 +995,7 @@ class BharatDriveGame {
   toggleQuality() {
     this.quality = this.quality === 'high' ? 'low' : 'high';
     this.world.setQuality(this.quality);
+    this.jungleMap?.setQuality?.(this.quality);
     this.renderer.shadowMap.enabled = this.quality === 'high';
     this.updatePixelRatio();
     this.hud.setQualityLabel(this.quality);
@@ -1045,6 +1046,26 @@ class BharatDriveGame {
     this.cityMapRoot.add(g);
   }
 
+  _logNpcRoster(activeMap) {
+    if (activeMap === 'jungle') {
+      const r = this.jungleMap?.getRosterCounts?.() || { total: 0, jungle_roles: 0 };
+      if (!r.total) return false;
+      console.info(
+        `[NPC ROSTER] map: jungle, total: ${r.total}, restaurant: 0, home: 0, work_gidc_market: 0, beach_sea: 0, walking_chatting: 0, transit: 0, jungle_roles: ${r.jungle_roles}`
+      );
+      return true;
+    }
+    const soc = this.world?.socialNpcs?.getRosterCounts?.() || { total: 0, restaurant: 0, home: 0, work_gidc_market: 0, beach_sea: 0, walking_chatting: 0 };
+    const crowd = this.world?.npcCrowd?.totalCount || 0;
+    const transit = this.livingHumans?.getTransitCounts?.() || 0;
+    const total = soc.total + crowd + transit;
+    if (!total) return false;
+    console.info(
+      `[NPC ROSTER] map: city, total: ${total}, restaurant: ${soc.restaurant}, home: ${soc.home}, work_gidc_market: ${soc.work_gidc_market}, beach_sea: ${soc.beach_sea}, walking_chatting: ${soc.walking_chatting}, transit: ${transit}, jungle_roles: 0`
+    );
+    return true;
+  }
+
   _logMapReady(activeMap, spawnRoadY) {
     const activeAICars = activeMap === 'jungle'
       ? (this.jungleMap?.rangerJeeps?.length || 0)
@@ -1052,6 +1073,10 @@ class BharatDriveGame {
     const cw = this.getActiveCollisionWorld();
     const activeColliders = cw ? ((cw.obbs?.length || 0) + (cw.cylinders?.length || 0)) : 0;
     const activeAnimals = activeMap === 'jungle' ? (this.jungleMap?.animals?.length || 0) : 0;
+    logHumanModelReady(true);
+    const loggedRoster = this._logNpcRoster(activeMap);
+    this._pendingRosterLogMap = activeMap;
+    this._pendingRosterLogDone = loggedRoster;
     console.info(
       `[MAP READY] activeMap: ${activeMap}, humanModelType: ${getHumanModelCacheStatus()}, activeAICars: ${activeAICars}, activeColliders: ${activeColliders}, activeAnimals: ${activeAnimals}, spawnRoadY: ${Number(spawnRoadY).toFixed(2)}, speedReset: true`
     );
@@ -1793,6 +1818,16 @@ class BharatDriveGame {
       this.particles.update(dt, this.physics, this.quality, this.damageState.total, this.player);
       this.updateCamera(dt);
       this.rain?.update(dt, this.camera.position, this.world.rainFactor, this.quality);
+      if (this.livingHumans?.labelsEnabled && this.jungleMap.humanManager) {
+        this.livingHumans.renderExternalLabelsOnly(
+          this.camera,
+          this.jungleMap.humanManager.getLabelCandidates(focusPos)
+        );
+      }
+      if (!this._pendingRosterLogDone && this._pendingRosterLogMap === 'jungle' && this.jungleMap.humanManager?.ready) {
+        this._pendingRosterLogDone = true;
+        this._logNpcRoster('jungle');
+      }
     } else {
       // Authentic NH-53 Indian Traffic AI (smart overtaking, honking, phatak stopping & pedestrian yielding!)
       this.traffic.update(
@@ -1812,6 +1847,7 @@ class BharatDriveGame {
       if (this.npcPhysics) {
         this.npcPhysics.syncCrowd(this.world.npcCrowd);
         this.npcPhysics.syncLivingHumans(this.livingHumans);
+        this.npcPhysics.syncSocialNpcs(this.world.socialNpcs);
         const focusNpc = this.player.active ? this.player : this.physics;
         this.npcPhysics.update({
           dt,
@@ -1874,7 +1910,12 @@ class BharatDriveGame {
       }
       this.missions?.update(dt, focusPos, this.player.active ? 0 : this.physics.speed, this.player.active);
       this.world.update(dt, focusPos, !this.player.active, this.inGarage, this.sound);
-      this.livingHumans?.update(dt, focusPos, this.physics, this.world.railwaySystem, this.camera);
+      const socialLabels = this.livingHumans?.labelsEnabled ? this.world?.socialNpcs?.getLabelCandidates?.(focusPos) : null;
+      this.livingHumans?.update(dt, focusPos, this.physics, this.world.railwaySystem, this.camera, socialLabels);
+      if (!this._pendingRosterLogDone && this._pendingRosterLogMap === 'city' && this.world?.socialNpcs?.ready && this.livingHumans?.ready) {
+        this._pendingRosterLogDone = true;
+        this._logNpcRoster('city');
+      }
       this.envManager?.updateLighting(this.world.nightFactor, this.world.rainFactor);
       if (this.world?.fog?.color) {
         this.renderer.setClearColor(this.world.fog.color, 1);

@@ -1,7 +1,7 @@
 // High-detail Procedural 3D Vehicles with visible lifted suspension, cockpit interiors, IND plates & rally details
 import * as THREE from 'three';
 import { createTireTreadTexture, createLicensePlateTexture } from './textures.js';
-import { loadVehicleGLB, loadCachedNpcTemplate, REMOTE_MODEL_URLS } from './modelLoader.js';
+import { loadVehicleGLB, loadCachedNpcTemplate, REMOTE_MODEL_URLS, LOCAL_MODEL_URLS } from './modelLoader.js';
 import { createUnderglowMesh, createSpoilerMesh } from './garage.js';
 import { getGarageItem } from './garageConfig.js';
 import { makeMotorcycleMesh, upgradeAnchorWithGLBRider } from './twoWheelers.js';
@@ -236,7 +236,7 @@ export function buildVehicleModel(spec) {
     });
 
     // Asynchronously upgrade rider to the cached realistic human GLB
-    loadCachedNpcTemplate(REMOTE_MODEL_URLS.customPlayer, 1.72).then((tpl) => {
+    loadCachedNpcTemplate(LOCAL_MODEL_URLS.player, 1.72).then((tpl) => {
       if (tpl && bikeBuilt.riderAnchor) {
         upgradeAnchorWithGLBRider(bikeBuilt.riderAnchor, tpl, {
           helmetColor: 0x111827,

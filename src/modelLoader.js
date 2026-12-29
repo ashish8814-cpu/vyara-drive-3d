@@ -15,13 +15,18 @@ export const REMOTE_MODEL_URLS = {
 };
 
 export const LOCAL_MODEL_URLS = {
-  player: '/models/player.glb',
+  player: './models/model.glb',
 };
 
+// Preferred offline-first human model resolution chain (Android APK WebView safe — NO .git URLs!)
+export const HUMAN_MODEL_SOURCES = [
+  { source: 'local', file: 'model.glb', url: './models/model.glb' },
+  { source: 'raw_github', file: 'model.glb', url: 'https://raw.githubusercontent.com/ashish8814-cpu/my-game-models/main/model.glb' },
+];
+
 const dracoLoader = new DRACOLoader();
-// Google's hosted CORS-enabled Draco 1.5.7 decoder (works in dev, dist & standalone single-file HTML)
-dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
-dracoLoader.setDecoderConfig({ type: 'wasm' });
+// Local offline Draco 1.5.7 decoder bundled in public/draco/gltf/ -> dist/draco/gltf/
+dracoLoader.setDecoderPath('./draco/gltf/');
 
 const sharedLoader = new GLTFLoader();
 sharedLoader.setCrossOrigin('anonymous');
@@ -31,30 +36,116 @@ THREE.Cache.enabled = true;
 
 const modelCache = new Map();
 let persistentHumanGLTF = null;
+let persistentHumanPromise = null;
 let persistentHumanStatus = 'loading';
+let persistentHumanInfo = {
+  source: 'local',
+  file: 'model.glb',
+  url: './models/model.glb',
+  clips: [],
+  boneCount: 0,
+  cachePersistent: true,
+};
+let loggedHumanModelOnce = false;
 
 export function getHumanModelCacheStatus() {
   if (persistentHumanGLTF) return 'glb_cached';
   return persistentHumanStatus;
 }
 
+export function getHumanModelLogInfo() {
+  return { ...persistentHumanInfo, status: getHumanModelCacheStatus() };
+}
+
+export function logHumanModelReady(force = false) {
+  if (!persistentHumanGLTF) return;
+  if (loggedHumanModelOnce && !force) return;
+  loggedHumanModelOnce = true;
+  const info = persistentHumanInfo;
+  console.info(
+    `[HUMAN MODEL] source: ${info.source}, file: ${info.file}, clips: [${info.clips.join(', ')}], boneCount: ${info.boneCount}, cachePersistent: true`
+  );
+}
+
+function countSkeletonBones(root) {
+  const seen = new Set();
+  root.traverse((obj) => {
+    if (obj.isSkinnedMesh && obj.skeleton?.bones) {
+      obj.skeleton.bones.forEach((b) => seen.add(b.uuid));
+    } else if (obj.isBone) {
+      seen.add(obj.uuid);
+    }
+  });
+  return seen.size;
+}
+
+function loadRawGLTFOnce(url) {
+  return new Promise((resolve, reject) => {
+    sharedLoader.load(
+      url,
+      (gltf) => resolve(gltf),
+      undefined,
+      (err) => reject(err)
+    );
+  });
+}
+
+function loadPersistentHumanGLTF() {
+  if (persistentHumanGLTF) return Promise.resolve(persistentHumanGLTF);
+  if (persistentHumanPromise) return persistentHumanPromise;
+
+  persistentHumanPromise = (async () => {
+    const errors = [];
+    for (const candidate of HUMAN_MODEL_SOURCES) {
+      try {
+        const gltf = await loadRawGLTFOnce(candidate.url);
+        if (gltf && gltf.scene) {
+          gltf.__persistentCache = true;
+          // Mark cached template subtrees so map dispose() NEVER frees shared geometries/textures!
+          gltf.scene.traverse((obj) => {
+            obj.userData.isSharedHumanCache = true;
+          });
+          const clips = (gltf.animations || []).map((a) => a.name);
+          const boneCount = countSkeletonBones(gltf.scene);
+          persistentHumanGLTF = gltf;
+          persistentHumanStatus = 'glb_cached';
+          persistentHumanInfo = {
+            source: candidate.source,
+            file: candidate.file,
+            url: candidate.url,
+            clips,
+            boneCount,
+            cachePersistent: true,
+          };
+          logHumanModelReady(true);
+          return gltf;
+        }
+      } catch (err) {
+        const msg = err?.message || String(err);
+        errors.push(`${candidate.url} -> ${msg}`);
+        console.warn(`[modelLoader] Failed loading human GLB from ${candidate.url}: ${msg}`);
+      }
+    }
+    persistentHumanStatus = 'procedural_fallback';
+    console.error(`[modelLoader] ALL human GLB sources failed! Attempted:\n${errors.join('\n')}`);
+    return null;
+  })();
+
+  return persistentHumanPromise;
+}
+
 function loadRawGLTF(url) {
+  if (url === REMOTE_MODEL_URLS.customPlayer || url === LOCAL_MODEL_URLS.player || url === 'human') {
+    return loadPersistentHumanGLTF();
+  }
   if (!modelCache.has(url)) {
     const promise = new Promise((resolve) => {
       sharedLoader.load(
         url,
-        (gltf) => {
-          if (url === REMOTE_MODEL_URLS.customPlayer && gltf?.scene) {
-            gltf.__persistentCache = true;
-            persistentHumanGLTF = gltf;
-            persistentHumanStatus = 'glb_cached';
-          }
-          resolve(gltf);
-        },
+        (gltf) => resolve(gltf),
         undefined,
         (err) => {
-          if (url === REMOTE_MODEL_URLS.customPlayer) persistentHumanStatus = 'procedural_fallback';
-          console.info(`[modelLoader] Could not load GLB (${url}), falling back to procedural mesh.`, err?.message || err);
+          console.warn(`[modelLoader] Could not load GLB (${url}):`, err?.message || err);
           resolve(null);
         }
       );
@@ -312,6 +403,9 @@ export function cloneHumanNpcInstance(template, opts = {}) {
 
   const { gltf, meta } = template;
   const scene = SkeletonUtils.clone(gltf.scene);
+  scene.traverse((obj) => {
+    obj.userData.isSharedHumanCache = true;
+  });
 
   scene.traverse((child) => {
     if (!child.isMesh) return;
@@ -363,6 +457,7 @@ export function cloneHumanNpcInstance(template, opts = {}) {
   });
 
   const pivot = new THREE.Group();
+  pivot.userData.isSharedHumanCache = true;
   const s = meta.baseScale * scaleMul;
   scene.scale.setScalar(s);
   scene.position.set(meta.offsetX * s, meta.offsetY * s, meta.offsetZ * s);
@@ -372,11 +467,21 @@ export function cloneHumanNpcInstance(template, opts = {}) {
 
   let mixer = null;
   let idleAction = null;
+  const extraActions = {};
   if (meta.idleClip) {
     mixer = new THREE.AnimationMixer(scene);
     idleAction = mixer.clipAction(meta.idleClip);
     idleAction.play();
     mixer.update(timeOffset);
+    const anims = gltf.animations || [];
+    const walkC = findClip(anims, ['walk', 'locomotion']);
+    const runC = findClip(anims, ['run', 'sprint']);
+    const sitC = findClip(anims, ['sit', 'seat']);
+    const workC = findClip(anims, ['work', 'hammer', 'wave', 'talk']);
+    if (walkC) extraActions.walk = mixer.clipAction(walkC);
+    if (runC) extraActions.run = mixer.clipAction(runC);
+    if (sitC) extraActions.sit = mixer.clipAction(sitC);
+    if (workC) extraActions.work = mixer.clipAction(workC);
   }
 
   return {
@@ -384,6 +489,7 @@ export function cloneHumanNpcInstance(template, opts = {}) {
     scene,
     mixer,
     idleAction,
+    extraActions,
     bones,
     boneRest,
     useQuatPose,

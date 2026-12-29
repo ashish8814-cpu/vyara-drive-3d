@@ -40,6 +40,9 @@ import { buildCityExpansion } from './cityExpansion.js';
 import { RailwayAndMetroSystem } from './railwayAndMetro.js';
 import { buildGidcIndustrialArea } from './gidc.js';
 import { buildHomeAndWorkRegistry } from './homeRegistry.js';
+import { buildVyaraDiningPlazas, LivingCitySocialManager } from './vyaraRestaurants.js';
+import { loadCachedNpcTemplate, LOCAL_MODEL_URLS } from './modelLoader.js';
+import { upgradeLegacyNpcListWithGLB, applyWorkActivityPose, applyChattingPose, applyWalkingTalkingPose } from './npcActivities.js';
 
 function createSkyCloudTexture() {
   const c = document.createElement('canvas');
@@ -375,7 +378,13 @@ export class MiniIndiaWorld {
     this.gidc = buildGidcIndustrialArea(this.scene, this.nightMaterials, this.nightLights, this.colliders);
     this.registry = buildHomeAndWorkRegistry(this.scene, this.nightMaterials, this.gidc.workStations);
     this.railwaySystem = new RailwayAndMetroSystem(this.scene, this.nightMaterials, this.nightLights, this.colliders);
+    this.diningPlazas = buildVyaraDiningPlazas(this.scene, this.nightMaterials, this.colliders);
+    this.socialNpcs = new LivingCitySocialManager(this.scene, this.diningPlazas, 'high');
     this.npcCrowd = new NpcCrowdManager(this.scene);
+    // Seamlessly replace all legacy procedural cylinder/box humans in world.npcs with cached Avaturn model.glb clones!
+    loadCachedNpcTemplate(LOCAL_MODEL_URLS.player, 1.75).then((tpl) => {
+      if (tpl) upgradeLegacyNpcListWithGLB(this.npcs, tpl);
+    }).catch(() => {});
     this.beacon = createWaypointBeacon(this.scene);
 
     // Unified Broad-Phase Collision World (OBBs + Cylinders + Continuous Bridge Guardrails + Dynamic Phataks)
@@ -1705,6 +1714,7 @@ export class MiniIndiaWorld {
     this.sunLight.castShadow = !isLow;
     if (this.grassInst) this.grassInst.visible = !isLow;
     if (this.treeAO) this.treeAO.visible = !isLow;
+    this.socialNpcs?.setQuality(mode);
   }
 
   applyAtmosphere(n, r = this.rainFactor) {
@@ -1833,33 +1843,56 @@ export class MiniIndiaWorld {
       for (let i = 0; i < this.npcs.length; i++) {
         const npc = this.npcs[i];
         npc.phase += dt * 3.1;
-        if (npc.role === 'wrench') {
-          npc.armR.rotation.x = -0.85 + Math.sin(npc.phase * 1.9) * 0.42;
-          npc.armL.rotation.x = -0.5 + Math.sin(npc.phase * 0.9) * 0.14;
-        } else if (npc.role === 'sweep') {
-          npc.armR.rotation.z = Math.sin(npc.phase * 1.3) * 0.32;
-          npc.armR.rotation.x = -0.45 + Math.cos(npc.phase * 1.3) * 0.18;
-          npc.armL.rotation.x = -0.35;
-        } else if (npc.role === 'fish') {
-          npc.armR.rotation.x = -0.22 + Math.sin(npc.phase * 0.45) * 0.1;
-        } else if (npc.role === 'chai') {
-          npc.armR.rotation.x = -0.75 + Math.sin(npc.phase * 1.4) * 0.25;
-        } else if (npc.wave) {
-          npc.armR.rotation.z = -2.35 + Math.sin(npc.phase) * 0.36;
-          npc.armR.rotation.x = -0.25;
-        }
-        if (npc.walkAxis === 'x' && npc.legL && npc.legR) {
-          const offset = Math.sin(nowMs * 0.0007 * npc.walkSpeed + npc.phase * 0.02) * npc.walkRange;
-          const dir = Math.cos(nowMs * 0.0007 * npc.walkSpeed + npc.phase * 0.02);
-          npc.group.position.x = npc.homeX + offset;
-          npc.group.rotation.y = dir >= 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
-          const stride = Math.sin(npc.phase * 1.6) * 0.52;
-          npc.legL.rotation.x = stride;
-          npc.legR.rotation.x = -stride;
-          npc.armL.rotation.x = -stride * 0.7;
-          npc.armR.rotation.x = stride * 0.7;
-        } else if (!npc.role) {
-          npc.armL.rotation.x = Math.sin(npc.phase * 0.5) * 0.08;
+        if (npc._glbUpgraded) {
+          const tNow = nowMs * 0.001;
+          if (npc.walkAxis === 'x') {
+            const offset = Math.sin(nowMs * 0.0007 * npc.walkSpeed + npc.phase * 0.02) * npc.walkRange;
+            const dir = Math.cos(nowMs * 0.0007 * npc.walkSpeed + npc.phase * 0.02);
+            npc.group.position.x = npc.homeX + offset;
+            npc.group.rotation.y = dir >= 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+            applyWalkingTalkingPose(npc, dt, npc.walkSpeed || 1.1, 0);
+          } else if (npc.role === 'wrench') {
+            applyWorkActivityPose(npc, tNow, 'mechanic');
+          } else if (npc.role === 'sweep') {
+            applyWorkActivityPose(npc, tNow, 'sweep');
+          } else if (npc.role === 'chai') {
+            applyWorkActivityPose(npc, tNow, 'cook_chai');
+          } else if (npc.role === 'fish') {
+            applyWorkActivityPose(npc, tNow, 'inspect');
+          } else if (npc.wave) {
+            applyWorkActivityPose(npc, tNow, 'guard_wave');
+          } else {
+            applyChattingPose(npc, tNow, true);
+          }
+        } else {
+          if (npc.role === 'wrench' && npc.armR && npc.armL) {
+            npc.armR.rotation.x = -0.85 + Math.sin(npc.phase * 1.9) * 0.42;
+            npc.armL.rotation.x = -0.5 + Math.sin(npc.phase * 0.9) * 0.14;
+          } else if (npc.role === 'sweep' && npc.armR && npc.armL) {
+            npc.armR.rotation.z = Math.sin(npc.phase * 1.3) * 0.32;
+            npc.armR.rotation.x = -0.45 + Math.cos(npc.phase * 1.3) * 0.18;
+            npc.armL.rotation.x = -0.35;
+          } else if (npc.role === 'fish' && npc.armR) {
+            npc.armR.rotation.x = -0.22 + Math.sin(npc.phase * 0.45) * 0.1;
+          } else if (npc.role === 'chai' && npc.armR) {
+            npc.armR.rotation.x = -0.75 + Math.sin(npc.phase * 1.4) * 0.25;
+          } else if (npc.wave && npc.armR) {
+            npc.armR.rotation.z = -2.35 + Math.sin(npc.phase) * 0.36;
+            npc.armR.rotation.x = -0.25;
+          }
+          if (npc.walkAxis === 'x' && npc.legL && npc.legR && npc.armL && npc.armR) {
+            const offset = Math.sin(nowMs * 0.0007 * npc.walkSpeed + npc.phase * 0.02) * npc.walkRange;
+            const dir = Math.cos(nowMs * 0.0007 * npc.walkSpeed + npc.phase * 0.02);
+            npc.group.position.x = npc.homeX + offset;
+            npc.group.rotation.y = dir >= 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+            const stride = Math.sin(npc.phase * 1.6) * 0.52;
+            npc.legL.rotation.x = stride;
+            npc.legR.rotation.x = -stride;
+            npc.armL.rotation.x = -stride * 0.7;
+            npc.armR.rotation.x = stride * 0.7;
+          } else if (!npc.role && npc.armL) {
+            npc.armL.rotation.x = Math.sin(npc.phase * 0.5) * 0.08;
+          }
         }
       }
     }
@@ -1906,6 +1939,9 @@ export class MiniIndiaWorld {
     // Update 29 realistic Avaturn GLB NPCs across Gam, Vyara Market/City, Sea Beach & Hill Station
     if (this.npcCrowd) {
       this.npcCrowd.update(dt, carPos, carPos, carActive);
+    }
+    if (this.socialNpcs) {
+      this.socialNpcs.update(dt, carPos);
     }
 
     // Animate glowing 3D GPS Waypoint Beacon

@@ -15,7 +15,7 @@ import { WORLD_CONFIG } from './config.js';
 import { sampleHeight } from './terrain.js';
 import { BUS_STOPS, RAILWAY_STATIONS, METRO_STATIONS, PHATAKS, GIDC_CONFIG } from './transitConfig.js';
 import { createShopSignTexture } from './textures.js';
-import { REMOTE_MODEL_URLS, loadCachedNpcTemplate, cloneHumanNpcInstance } from './modelLoader.js';
+import { LOCAL_MODEL_URLS, loadCachedNpcTemplate, cloneHumanNpcInstance } from './modelLoader.js';
 import {
   buildBikeParkingBays,
   makeMotorcycleMesh,
@@ -332,7 +332,7 @@ export class LivingHumansManager {
   }
 
   async initHumans() {
-    const template = await loadCachedNpcTemplate(REMOTE_MODEL_URLS.customPlayer, 1.75);
+    const template = await loadCachedNpcTemplate(LOCAL_MODEL_URLS.player, 1.75);
     if (!template) return;
     const yieldFrame = () => new Promise((r) => setTimeout(r, 0));
 
@@ -689,7 +689,7 @@ export class LivingHumansManager {
     return false;
   }
 
-  update(dt, focusPos, playerCar, railwaySystem = null, camera = null) {
+  update(dt, focusPos, playerCar, railwaySystem = null, camera = null, extraLabelCandidates = null) {
     if (!this.ready || !focusPos) return;
     const nowSec = performance.now() * 0.001;
     this.gidcDropCooldown = Math.max(0, this.gidcDropCooldown - dt);
@@ -1022,30 +1022,54 @@ export class LivingHumansManager {
         const c = this.commuters[i];
         if (!c.npc.group.visible) continue;
         const d = Math.hypot(c.x - focusPos.x, c.z - focusPos.z);
-        if (d <= LABEL_MAX_DIST) candidates.push({ c, d });
-      }
-      candidates.sort((a, b) => a.d - b.d);
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      for (let i = 0; i < LABEL_POOL_SIZE; i++) {
-        const el = this.labelPool[i];
-        const hit = candidates[i];
-        if (!hit) {
-          el.style.display = 'none';
-          continue;
+        if (d <= LABEL_MAX_DIST) {
+          candidates.push({
+            d, x: c.x, y: c.y, z: c.z,
+            text: `${c.name} • ${c.homeId} → ${c.workName} (${STATE_LABELS[c.lifeState] || c.lifeState})`,
+          });
         }
-        const c = hit.c;
-        _projVec.set(c.x, c.y + 2.15, c.z).project(camera);
-        if (_projVec.z > 1 || _projVec.z < -1) {
-          el.style.display = 'none';
-          continue;
-        }
-        const sx = (_projVec.x * 0.5 + 0.5) * w;
-        const sy = (-_projVec.y * 0.5 + 0.5) * h;
-        el.textContent = `${c.name} • ${c.homeId} → ${c.workName} (${STATE_LABELS[c.lifeState] || c.lifeState})`;
-        el.style.transform = `translate3d(${Math.round(sx)}px, ${Math.round(sy)}px, 0) translate(-50%, -100%)`;
-        el.style.display = 'block';
       }
+      if (Array.isArray(extraLabelCandidates)) {
+        for (let i = 0; i < extraLabelCandidates.length; i++) candidates.push(extraLabelCandidates[i]);
+      }
+      this._renderLabelCandidates(camera, candidates);
     }
+  }
+
+  _renderLabelCandidates(camera, candidates) {
+    candidates.sort((a, b) => a.d - b.d);
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    for (let i = 0; i < LABEL_POOL_SIZE; i++) {
+      const el = this.labelPool[i];
+      const hit = candidates[i];
+      if (!hit) {
+        el.style.display = 'none';
+        continue;
+      }
+      _projVec.set(hit.x, hit.y + 2.15, hit.z).project(camera);
+      if (_projVec.z > 1 || _projVec.z < -1) {
+        el.style.display = 'none';
+        continue;
+      }
+      const sx = (_projVec.x * 0.5 + 0.5) * w;
+      const sy = (-_projVec.y * 0.5 + 0.5) * h;
+      el.textContent = hit.text;
+      el.style.transform = `translate3d(${Math.round(sx)}px, ${Math.round(sy)}px, 0) translate(-50%, -100%)`;
+      el.style.display = 'block';
+    }
+  }
+
+  renderExternalLabelsOnly(camera, candidates = []) {
+    if (!this.labelsEnabled || !camera) return;
+    this._renderLabelCandidates(camera, candidates);
+  }
+
+  getTransitCounts() {
+    let transit = 0;
+    for (let i = 0; i < this.busStops.length; i++) transit += this.busStops[i].waiting?.length || 0;
+    for (let i = 0; i < this.railGroups.length; i++) transit += this.railGroups[i].npcs?.length || 0;
+    for (let i = 0; i < this.metroGroups.length; i++) transit += this.metroGroups[i].npcs?.length || 0;
+    return transit + (this.commuters?.length || 0);
   }
 }

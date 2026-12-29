@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { sampleHeight, sampleWaterZone } from './terrain.js';
 import { WORLD_CONFIG } from './config.js';
-import { loadPlayerGLB, REMOTE_MODEL_URLS } from './modelLoader.js';
+import { loadPlayerGLB, LOCAL_MODEL_URLS } from './modelLoader.js';
 
 const _axX = new THREE.Vector3(1, 0, 0);
 const _axZ = new THREE.Vector3(0, 0, 1);
@@ -61,7 +61,7 @@ export class PlayerCharacter {
   }
 
   async loadRealisticCharacter() {
-    const result = await loadPlayerGLB(REMOTE_MODEL_URLS.customPlayer, {
+    const result = await loadPlayerGLB(LOCAL_MODEL_URLS.player, {
       targetHeight: 1.75,
       facingOffsetY: 0, // Avaturn model.glb toes face +Z forward
       matteHuman: true,

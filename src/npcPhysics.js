@@ -335,6 +335,31 @@ export class NpcPhysicsManager {
     }
   }
 
+  // Register open-air restaurant diners, waiters, cooks, home otla families, garage/pump/market & beach NPCs
+  syncSocialNpcs(socialMgr) {
+    if (!socialMgr?.ready || !socialMgr.npcs) return;
+    for (let i = 0; i < socialMgr.npcs.length; i++) {
+      const n = socialMgr.npcs[i];
+      if (!n?.group || n._physReg) continue;
+      n._physReg = true;
+      this._addEntry({
+        id: `soc_${i}`,
+        kind: n.isSeated ? 'seated' : (n.behavior === 'work' ? 'worker' : 'walker'),
+        group: n.group,
+        npcRef: n,
+        isStationary: n.isSeated || n.behavior === 'work' || n.behavior === 'chatting',
+        isCollidable: () => !!n.enabledByQuality && !!n.group.visible,
+        getPos: () => ({ x: n.x, y: n.y, z: n.z, yaw: n.rotY }),
+        setPos: (x, y, zPos, yaw) => {
+          if (n.isSeated) return; // Keep seated diners/otla/beach friends anchored in their seats!
+          n.x = x; n.y = y; n.z = zPos;
+          n.group.position.set(x, y, zPos);
+          if (yaw !== undefined) { n.rotY = yaw; n.group.rotation.y = yaw; }
+        },
+      });
+    }
+  }
+
   _groundY(x, z, currY, collisionWorld) {
     if (collisionWorld?.resolveDriveSurface) {
       return collisionWorld.resolveDriveSurface(x, z, currY, NPC_HEIGHT).height;
@@ -508,7 +533,18 @@ export class NpcPhysicsManager {
           const approaching = carSpeed > 1.4 && distC < AWARENESS_RANGE && along > 0.2 && along < 11.5 && Math.abs(across) < carHW + 2.8;
           const startledByHorn = hornActive && distC < HORN_DODGE_RANGE;
 
-          if (approaching || startledByHorn) {
+          if (e.npcRef?.isSeated) {
+            // Seated restaurant/otla/beach-chair NPCs glance briefly toward loud horns without warping out of seats!
+            if (startledByHorn) {
+              const targetYaw = Math.atan2(-dxC, -dzC);
+              const diff = wrapAngleDiff(targetYaw - yaw);
+              if (e.npcRef.bones?.head && e.npcRef.boneRest?.head?.quat) {
+                _qA.setFromAxisAngle(new THREE.Vector3(0, 1, 0), clamp(diff, -0.82, 0.82));
+                _qTgt.copy(e.npcRef.boneRest.head.quat).multiply(_qA);
+                e.npcRef.bones.head.quaternion.slerp(_qTgt, 0.25);
+              }
+            }
+          } else if (approaching || startledByHorn) {
             const sideSign = across >= 0 ? 1 : -1;
             let pxDir = -carFwdZ * sideSign;
             let pzDir = carFwdX * sideSign;

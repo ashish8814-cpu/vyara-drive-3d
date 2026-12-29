@@ -25,7 +25,7 @@ import {
   getRandomHelmetColor,
   getRandomRiderTint,
 } from './twoWheelers.js';
-import { loadCachedNpcTemplate, REMOTE_MODEL_URLS } from './modelLoader.js';
+import { loadCachedNpcTemplate, LOCAL_MODEL_URLS } from './modelLoader.js';
 
 let sharedHazardTex = null;
 function getHazardTex() {
@@ -158,7 +158,12 @@ function makeAutoRickshawMesh(headMat, tailMat, plateNum) {
     g.add(tl);
   });
 
-  return { mesh: g, spinWheels, radius: 1.45, length: 2.65, height: 1.85 };
+  // Driver seat anchor so cached model.glb human driver sits inside every Auto-Rickshaw!
+  const driverAnchor = new THREE.Group();
+  driverAnchor.position.set(0, 0.22, 0.20);
+  g.add(driverAnchor);
+
+  return { mesh: g, spinWheels, driverAnchor, radius: 1.45, length: 2.65, height: 1.85 };
 }
 
 function makeIndianTruckMesh(headMat, tailMat, sideHex, rearHex, plateNum) {
@@ -651,10 +656,20 @@ export class TrafficManager {
   }
 
   _upgradeTwoWheelerRidersAsync() {
-    loadCachedNpcTemplate(REMOTE_MODEL_URLS.customPlayer, 1.72).then((tpl) => {
+    loadCachedNpcTemplate(LOCAL_MODEL_URLS.player, 1.72).then((tpl) => {
       if (!tpl) return;
       for (let i = 0; i < this.vehicles.length; i++) {
         const v = this.vehicles[i];
+        if (v.type === 'auto' && v.driverAnchor && !v._driverUpgraded) {
+          v._driverUpgraded = true;
+          upgradeAnchorWithGLBRider(v.driverAnchor, tpl, {
+            helmetColor: 0x1e293b,
+            clothingTint: i % 2 === 0 ? 0xf8d7a8 : 0xb9d8f2,
+            isScooty: true,
+            noHelmet: true,
+          });
+          continue;
+        }
         if (!v.riderAnchor) continue;
         const isScooty = v.type === 'scooty';
         const isCycle = v.type === 'bicycle';
