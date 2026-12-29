@@ -1023,4 +1023,87 @@ export class SoundEngine {
     g.connect(this.bus);
     src.start(now, Math.random() * 0.8, 0.08);
   }
+
+  // Soft distance-attenuated elephant trumpet near Zarnu Pul / lower valley
+  playElephantTrumpet(dist = 40) {
+    if (!this.initialized || !this.ctx || this.muted || this.ctx.state !== 'running' || dist > 90) return;
+    const now = this.ctx.currentTime;
+    const vol = Math.min(0.11, (1 - dist / 90) * 0.11);
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(280, now);
+    o.frequency.exponentialRampToValueAtTime(520, now + 0.18);
+    o.frequency.exponentialRampToValueAtTime(240, now + 0.65);
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 680; bp.Q.value = 1.6;
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(vol, now + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
+    o.connect(bp); bp.connect(g); g.connect(this.bus);
+    o.start(now); o.stop(now + 0.74);
+  }
+
+  // Subtle low big-cat rumble only when player ventures near tiger/leopard zone
+  playBigCatRumble(dist = 35) {
+    if (!this.initialized || !this.ctx || this.muted || this.ctx.state !== 'running' || dist > 70) return;
+    const now = this.ctx.currentTime;
+    const vol = Math.min(0.12, (1 - dist / 70) * 0.12);
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(88, now);
+    o.frequency.linearRampToValueAtTime(62, now + 0.55);
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 190;
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(vol, now + 0.09);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
+    o.connect(lp); lp.connect(g); g.connect(this.bus);
+    o.start(now); o.stop(now + 0.65);
+  }
+
+  // Continuous lightweight Jungle Hill Sanctuary audio bed (waterfall rush + leaf wind + occasional wildlife calls)
+  updateJungleAudio({ dt = 0.016, active = false, waterfallDist = 999, elephantDist = 999, tigerDist = 999 }) {
+    if (!this.initialized || !this.ctx || this.ctx.state !== 'running' || !this.noiseBuf) return;
+    const now = this.ctx.currentTime;
+    if (!this._jungleFallGain) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      src.loop = true;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass'; lp.frequency.value = 780;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass'; hp.frequency.value = 180;
+      this._jungleFallGain = this.ctx.createGain();
+      this._jungleFallGain.gain.value = 0;
+      src.connect(hp); hp.connect(lp); lp.connect(this._jungleFallGain);
+      this._jungleFallGain.connect(this.bus);
+      src.start();
+    }
+    if (!active || this.muted) {
+      this._jungleFallGain.gain.setTargetAtTime(0, now, 0.15);
+      return;
+    }
+    // Gentle rushing waterfall noise near Zarnu Pul + soft mountain wind everywhere
+    const wfGain = waterfallDist < 85 ? (1 - waterfallDist / 85) * 0.18 : 0;
+    const windGain = 0.022;
+    this._jungleFallGain.gain.setTargetAtTime(Math.max(windGain, wfGain), now, 0.2);
+
+    this._jgBirdT = (this._jgBirdT ?? 2.2) - dt;
+    if (this._jgBirdT <= 0) {
+      this._jgBirdT = 2.4 + Math.random() * 3.8;
+      this.playBirdChirp?.(0.7);
+    }
+    this._jgEleT = (this._jgEleT ?? 6) - dt;
+    if (elephantDist < 68 && this._jgEleT <= 0) {
+      this._jgEleT = 10 + Math.random() * 8;
+      this.playElephantTrumpet(elephantDist);
+    }
+    this._jgTigT = (this._jgTigT ?? 5) - dt;
+    if (tigerDist < 52 && this._jgTigT <= 0) {
+      this._jgTigT = 9 + Math.random() * 7;
+      this.playBigCatRumble(tigerDist);
+    }
+  }
 }

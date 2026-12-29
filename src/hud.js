@@ -648,6 +648,16 @@ export class HudManager {
     document.getElementById('btn-traffic-density')?.addEventListener('click', () => {
       this.callbacks.onCycleTrafficDensity?.();
     });
+    document.getElementById('btn-select-map')?.addEventListener('click', () => {
+      this.closeMenuDrawer();
+      this.callbacks.onSelectMap?.();
+    });
+    ['base', 'waterfall', 'watchtower', 'summit'].forEach((key) => {
+      document.getElementById(`btn-jg-${key}`)?.addEventListener('click', () => {
+        this.closeMenuDrawer();
+        this.callbacks.onJungleTeleport?.(key);
+      });
+    });
     document.getElementById('btn-garage-exit')?.addEventListener('click', () => this.callbacks.onCloseGarage?.());
     this.garageActionBtn?.addEventListener('click', () => {
       this.callbacks.onGarageAction?.(this.garageCategory, this.garageSelectedItem);
@@ -847,9 +857,134 @@ export class HudManager {
     return map[id] || '•';
   }
 
+  setActiveMap(mapId = 'vyara', jungleData = null) {
+    this.activeMapId = mapId;
+    this.jungleMapData = jungleData;
+    const btnTxt = document.getElementById('btn-select-map-text');
+    if (btnTxt) btnTxt.textContent = mapId === 'jungle' ? 'Select Map: Jungle Hills' : 'Select Map: Vyara City';
+    const jgGrp = document.getElementById('jungle-teleport-group');
+    if (jgGrp) jgGrp.style.display = mapId === 'jungle' ? 'flex' : 'none';
+    // Toggle Vyara-only quick jump buttons cleanly
+    ['btn-go-garage', 'btn-watch-train', 'btn-go-gidc', 'btn-watch-metro-bridge', 'btn-worker-labels', 'btn-traffic-density', 'btn-police-toggle', 'btn-clear-wanted'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.style.display = mapId === 'jungle' ? 'none' : '';
+    });
+  }
+
+  drawJungleRadarOverlay(ctx, sz, activeX, activeZ, activeYaw) {
+    const half = sz * 0.5;
+    const jd = this.jungleMapData;
+    ctx.clearRect(0, 0, sz, sz);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(half, half, half, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Rich forested green topographic backdrop + concentric elevation contour rings
+    ctx.fillStyle = '#14311e';
+    ctx.fillRect(0, 0, sz, sz);
+    const scale = sz / 560;
+    const toR = (wx, wz) => ({ rx: half + (wx - activeX) * scale * 1.45, ry: half + (wz - activeZ) * scale * 1.45 });
+
+    // Elevation contours around Summit (0, -148)
+    const sm = toR(0, -148);
+    [165, 120, 78, 42].forEach((rad, i) => {
+      ctx.fillStyle = i === 3 ? 'rgba(101,163,13,0.28)' : 'rgba(34,197,94,0.11)';
+      ctx.strokeStyle = 'rgba(187,247,208,0.22)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(sm.rx, sm.ry, rad * scale * 1.45, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // Winding Ghat Road polyline
+    if (jd?.roadSamples?.length) {
+      ctx.strokeStyle = '#d6d3d1';
+      ctx.lineWidth = 5.2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      for (let i = 0; i < jd.roadSamples.length; i += 3) {
+        const pt = toR(jd.roadSamples[i].x, jd.roadSamples[i].z);
+        if (i === 0) ctx.moveTo(pt.rx, pt.ry);
+        else ctx.lineTo(pt.rx, pt.ry);
+      }
+      ctx.stroke();
+      ctx.strokeStyle = '#374151';
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
+    }
+
+    // Wildlife paw dots (subtle warm amber)
+    if (jd?.animals) {
+      ctx.fillStyle = 'rgba(251,191,36,0.72)';
+      for (let i = 0; i < jd.animals.length; i++) {
+        const a = jd.animals[i];
+        const pt = toR(a.x, a.z);
+        ctx.beginPath();
+        ctx.arc(pt.rx, pt.ry, a.kind === 'elephant' ? 3.2 : 1.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Remaining golden Wildlife Coins
+    if (jd?.coins) {
+      ctx.fillStyle = '#fde047';
+      for (let i = 0; i < jd.coins.length; i++) {
+        const c = jd.coins[i];
+        if (c.collected) continue;
+        const pt = toR(c.x, c.z);
+        ctx.beginPath();
+        ctx.arc(pt.rx, pt.ry, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Landmark pins: Waterfall (blue W), Watchtower (orange T), Summit (gold ▲)
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '900 8px system-ui, sans-serif';
+    if (jd?.waterfall) {
+      const p = toR(jd.waterfall.x, jd.waterfall.z);
+      ctx.fillStyle = '#0ea5e9'; ctx.beginPath(); ctx.arc(p.rx, p.ry, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.fillText('W', p.rx, p.ry + 0.5);
+    }
+    if (jd?.watchtower) {
+      const p = toR(jd.watchtower.x, jd.watchtower.z);
+      ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.arc(p.rx, p.ry, 5.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#111827'; ctx.fillText('T', p.rx, p.ry + 0.5);
+    }
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath(); ctx.arc(sm.rx, sm.ry, 6.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#451a03'; ctx.fillText('S', sm.rx, sm.ry + 0.5);
+
+    // Center player arrow
+    ctx.save();
+    ctx.translate(half, half);
+    ctx.rotate(-activeYaw + Math.PI);
+    ctx.fillStyle = '#f43f5e';
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.lineTo(5.8, 6.5);
+    ctx.lineTo(0, 3.2);
+    ctx.lineTo(-5.8, 6.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    ctx.restore();
+  }
+
   // Lightweight zoomed GTA-style GPS Radar: player always centered, arrow rotates with heading,
   // road network scrolls smoothly beneath, nearby landmark badges stay crisp & upright!
   drawRadarOverlay(ctx, staticImg, sz, activeX, activeZ, activeYaw, onFoot, physics, traffic, police = null, missionSystem = null, railwaySystem = null) {
+    if (this.activeMapId === 'jungle' && this.jungleMapData) {
+      this.drawJungleRadarOverlay(ctx, sz, activeX, activeZ, activeYaw);
+      return;
+    }
     const half = sz * 0.5;
     const baseSz = this.radarBaseSize;
     const zoom = 2.05; // Tight GTA-style street/highway radar zoom around the player!
@@ -1268,6 +1403,69 @@ export class HudManager {
   }
 
   drawDynamicMapOverlay(ctx, staticImg, sz, activeX, activeZ, activeYaw, onFoot, physics, traffic, missionSystem = null, railwaySystem = null) {
+    if (this.activeMapId === 'jungle' && this.jungleMapData) {
+      const jd = this.jungleMapData;
+      ctx.clearRect(0, 0, sz, sz);
+      ctx.fillStyle = '#14311e';
+      ctx.fillRect(0, 0, sz, sz);
+      const scale = sz / 620;
+      const toM = (wx, wz) => ({ mx: sz * 0.5 + wx * scale, my: sz * 0.5 + wz * scale });
+
+      // Elevation contours centered around Summit (0, -148)
+      const sm = toM(0, -148);
+      [215, 160, 108, 62, 30].forEach((rad, i) => {
+        ctx.fillStyle = i === 4 ? 'rgba(132,204,22,0.32)' : 'rgba(34,197,94,0.12)';
+        ctx.strokeStyle = 'rgba(187,247,208,0.22)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(sm.mx, sm.my, rad * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      });
+      if (jd.roadSamples?.length) {
+        ctx.strokeStyle = '#e7e5e4'; ctx.lineWidth = 7.5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.beginPath();
+        for (let i = 0; i < jd.roadSamples.length; i += 2) {
+          const p = toM(jd.roadSamples[i].x, jd.roadSamples[i].z);
+          if (i === 0) ctx.moveTo(p.mx, p.my); else ctx.lineTo(p.mx, p.my);
+        }
+        ctx.stroke();
+        ctx.strokeStyle = '#374151'; ctx.lineWidth = 4.6; ctx.stroke();
+      }
+      if (jd.animals) {
+        ctx.fillStyle = 'rgba(251,191,36,0.78)';
+        for (let i = 0; i < jd.animals.length; i++) {
+          const a = jd.animals[i];
+          const p = toM(a.x, a.z);
+          ctx.beginPath(); ctx.arc(p.mx, p.my, a.kind === 'elephant' ? 4.2 : 2.6, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      if (jd.coins) {
+        ctx.fillStyle = '#fde047';
+        for (let i = 0; i < jd.coins.length; i++) {
+          const c = jd.coins[i]; if (c.collected) continue;
+          const p = toM(c.x, c.z);
+          ctx.beginPath(); ctx.arc(p.mx, p.my, 3.0, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      ctx.font = 'bold 12px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const drawBadge = (wx, wz, bg, fg, ch, lbl) => {
+        const p = toM(wx, wz);
+        ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(p.mx, p.my, 9.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = fg; ctx.fillText(ch, p.mx, p.my + 0.5);
+        ctx.fillStyle = '#f8fafc'; ctx.fillText(lbl, p.mx, p.my + 18);
+      };
+      if (jd.teleports?.base) drawBadge(jd.teleports.base.x, jd.teleports.base.z, '#15803d', '#fff', 'G', 'Checkpost');
+      if (jd.waterfall) drawBadge(jd.waterfall.x, jd.waterfall.z, '#0ea5e9', '#fff', 'W', 'Zarnu Pul');
+      if (jd.watchtower) drawBadge(jd.watchtower.x, jd.watchtower.z, '#f59e0b', '#111827', 'T', 'Watchtower');
+      drawBadge(0, -148, '#facc15', '#451a03', 'S', 'Summit 920m');
+
+      const pl = toM(activeX, activeZ);
+      ctx.save(); ctx.translate(pl.mx, pl.my); ctx.rotate(-activeYaw + Math.PI);
+      ctx.fillStyle = '#f43f5e'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(7, 8); ctx.lineTo(0, 4); ctx.lineTo(-7, 8); ctx.closePath();
+      ctx.fill(); ctx.stroke(); ctx.restore();
+      return;
+    }
     ctx.clearRect(0, 0, sz, sz);
     ctx.drawImage(staticImg, 0, 0);
     const toMap = this.getMapConverter(sz);
@@ -1750,9 +1948,11 @@ export class HudManager {
     }
   }
 
-  setRestOverlay(visible, title = 'Resting at Home…', sub = '+6 Hours • Restoring Health, NOS & Saving Game') {
-    if (this.restTitleEl) this.restTitleEl.textContent = title;
-    if (this.restSubEl) this.restSubEl.textContent = sub;
+  setRestOverlay(visible, title = null, sub = null) {
+    if (title !== null && this.restTitleEl) this.restTitleEl.textContent = title;
+    else if (visible && this.restTitleEl) this.restTitleEl.textContent = 'Resting at Home…';
+    if (sub !== null && this.restSubEl) this.restSubEl.textContent = sub;
+    else if (visible && this.restSubEl) this.restSubEl.textContent = '+6 Hours • Restoring Health, NOS & Saving Game';
     this.restOverlayEl?.classList.toggle('is-visible', !!visible);
   }
 
@@ -1815,6 +2015,20 @@ export class HudManager {
 
     // Smart zone label in surface pill!
     if (this.surfaceEl) {
+      if (this.activeMapId === 'jungle' && this.jungleMapData) {
+        const jd = this.jungleMapData;
+        if (Math.hypot(activeX, activeZ + 148) < 28) {
+          this.surfaceEl.textContent = 'Summit 920m • Viewpoint';
+        } else if (jd.waterfall && Math.hypot(activeX - jd.waterfall.x, activeZ - jd.waterfall.z) < 26) {
+          this.surfaceEl.textContent = 'Zarnu Pul • Waterfall';
+        } else if (jd.watchtower && Math.hypot(activeX - jd.watchtower.x, activeZ - jd.watchtower.z) < 24) {
+          this.surfaceEl.textContent = 'Mid-Hill Watchtower';
+        } else if (jd.teleports?.base && Math.hypot(activeX - jd.teleports.base.x, activeZ - jd.teleports.base.z) < 26) {
+          this.surfaceEl.textContent = 'Forest Checkpost';
+        } else {
+          this.surfaceEl.textContent = 'Jungle Hill Sanctuary';
+        }
+      } else {
       const gam = WORLD_CONFIG.landmarks.gam;
       const inGam = gam && Math.hypot(activeX - gam.x, activeZ - gam.z) < 48;
       const inBeach = activeZ < -262 && Math.abs(activeX) < 168;
@@ -1848,6 +2062,7 @@ export class HudManager {
           label = map[physics.surface] || 'Off-Road';
         }
         this.surfaceEl.textContent = label;
+      }
       }
     }
 

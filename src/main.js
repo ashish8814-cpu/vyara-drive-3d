@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { VEHICLES, WORLD_CONFIG } from './config.js';
 import { MiniIndiaWorld } from './world.js';
-import { sampleHeight, sampleSurface, getGamPeaceFactor, getBeachWaveFactor } from './terrain.js';
+import { sampleHeight, sampleSurface, getGamPeaceFactor, getBeachWaveFactor, setActiveTerrainOverride } from './terrain.js';
+import { JungleHillMap } from './jungleMap.js';
 import { buildVehicleModel, tryAttachVehicleGLB } from './vehicles.js';
 import { EnvironmentManager } from './environment.js';
 import { VehiclePhysics } from './physics.js';
@@ -153,6 +154,11 @@ class BharatDriveGame {
     this.snapCamera();
 
     // HUD & Input
+    this.activeMapId = 'vyara'; // 'vyara' | 'jungle'
+    this.jungleMap = null;
+    this._vyaraHiddenChildren = [];
+    this._vyaraFogColor = this.scene.fog?.color?.clone() || null;
+    this._vyaraFogDensity = this.scene.fog?.density ?? 0.00145;
     this.activeWaypoint = null;
     this.hud = new HudManager({
       onSelectVehicle: (id) => this.switchVehicle(id),
@@ -166,6 +172,8 @@ class BharatDriveGame {
       onToggleWorkerLabels: () => this.toggleWorkerLabels(),
       onToggleDebugColliders: () => this.toggleDebugColliders(),
       onCycleTrafficDensity: () => this.cycleTrafficDensity(),
+      onSelectMap: () => this.switchMap(this.activeMapId === 'vyara' ? 'jungle' : 'vyara'),
+      onJungleTeleport: (key) => this.teleportInJungle(key),
       onCloseGarage: () => this.closeGarage(),
       onGarageSelectCategory: () => this.restoreGaragePreview(),
       onGaragePreview: (cat, itemId) => this.previewGarageItem(cat, itemId),
@@ -805,14 +813,18 @@ class BharatDriveGame {
     }
   }
 
+  getActiveCollisionWorld() {
+    return this.activeMapId === 'jungle' ? this.jungleMap?.collisionWorld : this.world?.collisionWorld;
+  }
+
   enforceBridgeGuardrails() {
-    // Handled continuously via rotated OBB guardrail spans inside world.collisionWorld!
-    if (this.world?.collisionWorld) return;
+    // Handled continuously via rotated OBB guardrail spans inside active collisionWorld!
+    if (this.getActiveCollisionWorld()) return;
   }
 
   enforceWorldColliders(prevX = null, prevZ = null) {
     if (this.player.active) return;
-    const cw = this.world?.collisionWorld;
+    const cw = this.getActiveCollisionWorld();
     if (!cw) return;
     const p = this.physics;
     const sx = prevX !== null ? prevX : p.x;
@@ -848,7 +860,7 @@ class BharatDriveGame {
       const fwdZ = Math.cos(p.yaw);
       const hardestImpact = res.maxImpact;
       const strength = Math.min(1, hardestImpact / 18);
-      if (hardestImpact > 6.5 && res.hitCategory !== 'guardrail') {
+      if (hardestImpact > 6.5 && res.hitCategory !== 'guardrail' && res.hitCategory !== 'rail') {
         const relX = -res.nx;
         const relZ = -res.nz;
         const fDot = relX * fwdX + relZ * fwdZ;
@@ -873,7 +885,7 @@ class BharatDriveGame {
 
   // Gently deflect vehicles sideways off the track if struck by a live WAP-7 Express / Metro coach!
   enforceTrainCollisions() {
-    if (this.player.active) return;
+    if (this.player.active || this.activeMapId === 'jungle') return;
     const rs = this.world?.railwaySystem;
     if (!rs) return;
     const p = this.physics;
@@ -968,11 +980,171 @@ class BharatDriveGame {
     this.hud.setMutedState(this.sound.muted);
   }
 
+  switchMap(targetId) {
+    const next = targetId === 'jungle' ? 'jungle' : 'vyara';
+    if (next === this.activeMapId) return;
+    this.sound.init();
+    this.clearWaterDamageState?.();
+    if (this.inGarage) this.closeGarage?.();
+
+    const loadingTitle = next === 'jungle' ? 'Loading Jungle Hills…' : 'Loading Vyara City…';
+    const loadingSub = next === 'jungle'
+      ? 'Dang / Songadh Forested Ghats • Waterfall • Wildlife'
+      : 'NH-53 • GIDC • Railway • Metro • Peaceful Gam';
+    this.hud?.setRestOverlay?.(true, loadingTitle, loadingSub);
+
+    setTimeout(() => {
+      try {
+        if (next === 'jungle') {
+          // If driving a hijacked Vyara AI vehicle, park it cleanly before switching maps
+          if (this.activeTrafficVehicle) {
+            this.traffic?.parkVehicle(this.activeTrafficVehicle, this.physics);
+            this.activeTrafficVehicle = null;
+            this.physics = new VehiclePhysics(this.personalSpec);
+            this.spawnVehicleMesh(this.personalSpec);
+          }
+          if (this.player.active) {
+            this.player.enterCar();
+            this.hud.setOnFootMode(false);
+          }
+          this.police?.clearAll?.();
+          this.setWaypoint?.(null);
+
+          // Snapshot & hide all Vyara-specific scene children while keeping shared sky, lights, car, player & FX
+          const sharedSet = new Set([
+            this.world.sky?.mesh,
+            this.world.stars,
+            this.world.hemiLight,
+            this.world.sunLight,
+            this.world.sunLight?.target,
+            this.world.fillLight,
+            this.vehicleModel?.root,
+            this.player?.group,
+            this.particles?.points,
+            this.particles?.pPoints,
+            this.rain?.lines,
+            this.gpsArrow3D?.group || this.gpsArrow3D?.mesh,
+          ].filter(Boolean));
+          this._vyaraHiddenChildren = [];
+          this.scene.children.forEach((child) => {
+            if (!sharedSet.has(child) && child.visible) {
+              child.visible = false;
+              this._vyaraHiddenChildren.push(child);
+            }
+          });
+          this.world.setQuality?.(this.quality);
+
+          // Build completely separate Jungle Hill Sanctuary map + activate terrain override!
+          if (this.jungleMap) {
+            this.jungleMap.dispose();
+            this.jungleMap = null;
+          }
+          this.jungleMap = new JungleHillMap(this.scene, {
+            quality: this.quality,
+            sound: this.sound,
+            onCoinCollected: (amt) => {
+              this.missions?.addCash?.(amt);
+              this.sound?.playCheckpointChime?.(1);
+              this.hud?.showBanner(`+₹ ${amt} WILDLIFE COIN!`, 'Keep climbing toward Summit 920m', 'is-mission-pass', 2000);
+            },
+            onSummitReached: (amt) => {
+              this.missions?.addCash?.(amt);
+              this.sound?.playMissionPassed?.();
+              this.hud?.showBanner('SUMMIT REACHED! +₹ 500', '920m Sunset Viewpoint Conquered!', 'is-mission-pass', 3800);
+            },
+            onWildlifeToast: (title, sub) => {
+              this.hud?.showBanner(title, sub, '', 2200);
+            },
+          });
+          setActiveTerrainOverride(this.jungleMap.getTerrainDelegate());
+          this.activeMapId = 'jungle';
+
+          // Misty green Dang forest fog
+          if (this.scene.fog) {
+            this.scene.fog.color.setHex(0x9ab89c);
+            this.scene.fog.density = 0.0026;
+          }
+
+          // Re-apply saved vehicle upgrades & spawn cleanly at Base Checkpost
+          this.vehicleModel?.applyCustomization?.(saveManager.getEquipped(this.personalSpec.id), this.damageState.total || 0);
+          this.teleportInJungle('base');
+          this.hud?.setActiveMap?.('jungle', this.jungleMap.getMapDataForHud());
+          this.hud?.showBanner('JUNGLE HILL SANCTUARY', 'Drive up through dense forest & wildlife!', 'is-escaped', 2600);
+        } else {
+          // Dispose Jungle Hill Sanctuary completely to free GPU/RAM on Android WebViews!
+          setActiveTerrainOverride(null);
+          if (this.jungleMap) {
+            this.jungleMap.dispose();
+            this.jungleMap = null;
+          }
+          // Restore all Vyara City scene objects
+          this._vyaraHiddenChildren.forEach((child) => { child.visible = true; });
+          this._vyaraHiddenChildren = [];
+          this.activeMapId = 'vyara';
+
+          if (this.scene.fog && this._vyaraFogColor) {
+            this.scene.fog.color.copy(this._vyaraFogColor);
+            this.scene.fog.density = this._vyaraFogDensity;
+          }
+          this.hud?.setActiveMap?.('vyara', null);
+          this.resetCar();
+          this.hud?.showBanner('VYARA CITY', 'Returned to NH-53 & Vyara Open World', 'is-escaped', 2200);
+        }
+        // Sync debug collider visual state across map switches
+        const lbl = document.getElementById('btn-debug-colliders-text');
+        if (lbl) lbl.textContent = 'Debug Colliders: OFF';
+      } catch (err) {
+        console.error('[switchMap] error:', err);
+      } finally {
+        setTimeout(() => this.hud?.setRestOverlay?.(false), 260);
+      }
+    }, 45);
+  }
+
+  teleportInJungle(key = 'base') {
+    if (!this.jungleMap || this.activeMapId !== 'jungle') return;
+    const spot = this.jungleMap.teleports[key] || this.jungleMap.teleports.base;
+    if (!spot) return;
+    if (this.player.active) {
+      this.player.enterCar();
+      this.hud.setOnFootMode(false);
+    }
+    const p = this.physics;
+    const gh = this.jungleMap.sampleHeight(spot.x, spot.z);
+    p.x = spot.x;
+    p.z = spot.z;
+    p.y = gh + (p.d?.rideHeight || 0.4) + 0.3;
+    p.yaw = spot.yaw || 0;
+    p.vx = 0; p.vy = 0; p.vz = 0;
+    p.speed = 0; p.forwardSpeed = 0; p.lateralSpeed = 0;
+    p.bodyPitch = 0; p.bodyRoll = 0; p.yawRate = 0;
+    p.engineStalled = false; p.waterZone = 'dry';
+    this.snapCamera();
+    this.hud?.showBanner(spot.name.toUpperCase(), 'Jungle Hill Sanctuary', '', 1600);
+  }
+
   resetCar() {
     this.clearWaterDamageState();
     if (this.player.active) {
       this.player.enterCar();
       this.hud.setOnFootMode(false);
+    }
+    if (this.activeMapId === 'jungle' && this.jungleMap) {
+      const nr = this.jungleMap.nearestRoadSample(this.physics.x, this.physics.z);
+      if (nr?.sample) {
+        const s = nr.sample;
+        const p = this.physics;
+        p.x = s.x; p.z = s.z;
+        p.y = s.y + (p.d?.rideHeight || 0.4) + 0.35;
+        p.yaw = Math.atan2(s.tx, s.tz);
+        p.vx = 0; p.vy = 0; p.vz = 0;
+        p.speed = 0; p.forwardSpeed = 0; p.lateralSpeed = 0;
+        p.bodyPitch = 0; p.bodyRoll = 0; p.yawRate = 0;
+        this.snapCamera();
+      } else {
+        this.teleportInJungle('base');
+      }
+      return;
     }
     this.physics.resetToRoad();
     this.snapCamera();
@@ -1097,16 +1269,21 @@ class BharatDriveGame {
   }
 
   toggleDebugColliders() {
-    const cw = this.world?.collisionWorld;
+    const cw = this.getActiveCollisionWorld();
     if (!cw) return;
     const next = cw.setDebugEnabled(!cw.debugEnabled, this.scene);
-    this.npcPhysics?.updateDebugWireframes(next);
-    this.traffic?.updateDebugWireframes(next, this.scene);
+    if (this.activeMapId === 'vyara') {
+      this.npcPhysics?.updateDebugWireframes(next);
+      this.traffic?.updateDebugWireframes(next, this.scene);
+    }
     const lbl = document.getElementById('btn-debug-colliders-text');
     if (lbl) lbl.textContent = `Debug Colliders: ${next ? 'ON' : 'OFF'}`;
+    const legend = this.activeMapId === 'jungle'
+      ? 'Green: Trees • Yellow: Barriers • Orange: Rocks • Red: Walls • Magenta: Animals'
+      : 'Red: Walls • Yellow: Rail • Orange: Rocks • Magenta: Humans • Aqua: Traffic';
     this.hud.showBanner(
       next ? 'DEBUG COLLIDERS: ON' : 'DEBUG COLLIDERS: OFF',
-      next ? 'Red: Walls • Yellow: Rail • Orange: Rocks • Magenta: Humans • Aqua: Traffic' : 'Wireframe outlines hidden',
+      next ? legend : 'Wireframe outlines hidden',
       next ? 'is-escaped' : '',
       2400
     );
@@ -1314,7 +1491,7 @@ class BharatDriveGame {
 
     const mode = CAMERA_MODES[this.cameraModeIdx];
 
-    const cw = this.world?.collisionWorld;
+    const cw = this.getActiveCollisionWorld();
     const applyCamClip = (tx, ty, tz, outVec) => {
       if (!cw) return;
       const pulled = cw.resolveCameraPull(tx, ty, tz, outVec.x, outVec.y, outVec.z, (cx, cz) => sampleHeight(cx, cz, false));
@@ -1432,12 +1609,14 @@ class BharatDriveGame {
     const activeInput = lockDrive ? { gas: false, brake: false, left: false, right: false, handbrake: true, horn: false, sprint: false, jump: false } : this.input.state;
     let prevCarX = this.physics.x;
     let prevCarZ = this.physics.z;
+    const activeCW = this.getActiveCollisionWorld();
+    const isJungle = this.activeMapId === 'jungle' && !!this.jungleMap;
     if (this.player.active) {
       // Keep parked active vehicle settled on handbrake
-      this.physics.update(dt, { gas: false, brake: false, left: false, right: false, handbrake: true }, rainFactor, this.world.collisionWorld);
+      this.physics.update(dt, { gas: false, brake: false, left: false, right: false, handbrake: true }, rainFactor, activeCW);
       if (!this.isDrowning) {
-        this.player.update(dt, activeInput, this.personalCarPos || this.physics, this.world.collisionWorld);
-        if (this.player.drowning) {
+        this.player.update(dt, activeInput, this.personalCarPos || this.physics, activeCW);
+        if (this.player.drowning && !isJungle) {
           this.isDrowning = true;
           this.sound.playCrashSound(0.35);
           this.hud?.setRestOverlay(true, 'DROWNED!', 'Respawning safely on dry sandy beach…');
@@ -1450,18 +1629,18 @@ class BharatDriveGame {
           }, 1700);
         }
       }
-      this.updateNearbyEnterTarget();
+      if (!isJungle) this.updateNearbyEnterTarget();
     } else {
       prevCarX = this.physics.x;
       prevCarZ = this.physics.z;
-      this.physics.update(dt, activeInput, rainFactor, this.world.collisionWorld);
-      this.enforceGhatGuardrails();
+      this.physics.update(dt, activeInput, rainFactor, activeCW);
+      if (!isJungle) this.enforceGhatGuardrails();
       this.enforceBridgeGuardrails();
       this.enforceWorldColliders(prevCarX, prevCarZ);
       this.enforceTrainCollisions();
 
-      // Deep-water engine stall & safe road respawn
-      if (this.physics.engineStalled && !this.waterDamageTriggered && !isBusted) {
+      // Deep-water engine stall & safe road respawn (Vyara City water bodies)
+      if (!isJungle && this.physics.engineStalled && !this.waterDamageTriggered && !isBusted) {
         this.waterDamageTriggered = true;
         this.sound.playCrashSound(0.45);
         this.hud.showBanner('VEHICLE WATER-DAMAGED!', 'Respawning on road…', 'is-wanted-alert', 2350);
@@ -1477,7 +1656,7 @@ class BharatDriveGame {
         }, 2300);
       }
 
-      if (this.activeTrafficVehicle) {
+      if (!isJungle && this.activeTrafficVehicle) {
         this.traffic.syncPlayerDrivenVehicle(this.activeTrafficVehicle, this.physics, dt);
       }
       if (this.physics.lastBumpEvent > 0.25) {
@@ -1491,95 +1670,140 @@ class BharatDriveGame {
       }
     }
 
-    // Authentic NH-53 Indian Traffic AI (smart overtaking, honking, phatak stopping & pedestrian yielding!)
-    this.traffic.update(
-      dt,
-      this.world.nightFactor,
-      this.physics,
-      this.player,
-      activeInput.horn,
-      (hit) => this.applyCrashDamage(hit, true),
-      this.personalCarPos,
-      (type, dist) => this.sound.playTrafficHorn(type, dist),
-      this.world.railwaySystem,
-      this.npcPhysics
-    );
+    const focusPos = this.player.active ? this.player : this.physics;
 
-    // Unified dynamic human NPC collisions, horn/approach dodge, knock-back/recover, on-foot spacing & magenta debug outlines!
-    if (this.npcPhysics) {
-      this.npcPhysics.syncCrowd(this.world.npcCrowd);
-      this.npcPhysics.syncLivingHumans(this.livingHumans);
-      const focusNpc = this.player.active ? this.player : this.physics;
-      this.npcPhysics.update({
+    if (isJungle) {
+      // Separate Jungle Hill Sanctuary simulation loop (zero Vyara traffic/human/police CPU overhead!)
+      this.nearRepairBay = false;
+      this.nearSafeHouse = false;
+      this.nearGarage = false;
+      this.hud.setGaragePromptVisible?.(false);
+
+      this.jungleMap.update(
         dt,
-        focusPos: focusNpc,
-        playerCar: this.physics,
-        prevCarX,
-        prevCarZ,
-        playerOnFoot: this.player,
-        hornActive: !!activeInput.horn,
-        traffic: this.traffic,
-        collisionWorld: this.world.collisionWorld,
-        sound: this.sound,
-        onSafeToast: (title, sub) => {
-          this.hud?.showBanner(title, sub, '', 1800);
-          this.cameraShake = Math.min(0.22, this.cameraShake + 0.08);
-        },
-      });
-    }
+        focusPos,
+        this.physics,
+        this.player,
+        !!activeInput.horn,
+        this.world.nightFactor,
+        (strength) => {
+          this.sound.playBumpThud(Math.min(0.65, 0.2 + strength * 0.45));
+          this.cameraShake = Math.min(0.28, this.cameraShake + 0.08 + strength * 0.1);
+        }
+      );
 
-    // GTA 5-Style Indian Police Jeep Pursuit AI (1–3 Stars, 15s Escape, 4s Pinned Busted!)
-    const policeTarget = this.player.active ? this.player : this.physics;
-    this.police.update(
-      dt,
-      policeTarget,
-      this.world.nightFactor,
-      (hit) => this.applyCrashDamage(hit, false),
-      () => this.handleBusted(),
-      () => {
-        this.sound.playEscapeChime();
-        this.hud.showBanner('ESCAPED!', 'Lost Gujarat Police pursuit', 'is-escaped', 2500);
+      // Keep shared sky dome, sun shadow frustum & misty forest fog centered on player up to Summit 920m!
+      if (this.world.sky?.mesh) {
+        this.world.sky.mesh.position.set(focusPos.x, focusPos.y * 0.55, focusPos.z);
       }
-    );
+      if (this.world.sunLight) {
+        this.world.sunLight.position.set(focusPos.x + 115, focusPos.y + 92, focusPos.z - 95);
+        this.world.sunLight.target.position.set(focusPos.x, focusPos.y, focusPos.z);
+        this.world.sunLight.target.updateMatrixWorld();
+      }
+      if (this.scene.fog) {
+        const nf = this.world.nightFactor || 0;
+        this.scene.fog.color.setHex(0x9ab89c).lerp(new THREE.Color(0x0c1a22), nf * 0.92);
+        this.scene.fog.density = 0.0024 + nf * 0.0012;
+        this.renderer.setClearColor(this.scene.fog.color, 1);
+      }
 
-    // Check if player is inside either Auto Repair Shop drive-in bay or at Village Safe House door!
-    this.nearRepairBay = false;
-    const fxCheck = this.player.active ? this.player.x : this.physics.x;
-    const fzCheck = this.player.active ? this.player.z : this.physics.z;
-    if (this.world.repairPads) {
-      for (let i = 0; i < this.world.repairPads.length; i++) {
-        const rp = this.world.repairPads[i];
-        if (Math.hypot(fxCheck - rp.x, fzCheck - rp.z) < 6.2) {
-          this.nearRepairBay = true;
-          break;
+      // Visual sync
+      this.syncVehicleVisuals(dt);
+      this.envManager?.updateLighting(this.world.nightFactor, this.world.rainFactor);
+      this.particles.update(dt, this.physics, this.quality, this.damageState.total, this.player);
+      this.updateCamera(dt);
+      this.rain?.update(dt, this.camera.position, this.world.rainFactor, this.quality);
+    } else {
+      // Authentic NH-53 Indian Traffic AI (smart overtaking, honking, phatak stopping & pedestrian yielding!)
+      this.traffic.update(
+        dt,
+        this.world.nightFactor,
+        this.physics,
+        this.player,
+        activeInput.horn,
+        (hit) => this.applyCrashDamage(hit, true),
+        this.personalCarPos,
+        (type, dist) => this.sound.playTrafficHorn(type, dist),
+        this.world.railwaySystem,
+        this.npcPhysics
+      );
+
+      // Unified dynamic human NPC collisions, horn/approach dodge, knock-back/recover, on-foot spacing & magenta debug outlines!
+      if (this.npcPhysics) {
+        this.npcPhysics.syncCrowd(this.world.npcCrowd);
+        this.npcPhysics.syncLivingHumans(this.livingHumans);
+        const focusNpc = this.player.active ? this.player : this.physics;
+        this.npcPhysics.update({
+          dt,
+          focusPos: focusNpc,
+          playerCar: this.physics,
+          prevCarX,
+          prevCarZ,
+          playerOnFoot: this.player,
+          hornActive: !!activeInput.horn,
+          traffic: this.traffic,
+          collisionWorld: this.world.collisionWorld,
+          sound: this.sound,
+          onSafeToast: (title, sub) => {
+            this.hud?.showBanner(title, sub, '', 1800);
+            this.cameraShake = Math.min(0.22, this.cameraShake + 0.08);
+          },
+        });
+      }
+
+      // GTA 5-Style Indian Police Jeep Pursuit AI (1–3 Stars, 15s Escape, 4s Pinned Busted!)
+      const policeTarget = this.player.active ? this.player : this.physics;
+      this.police.update(
+        dt,
+        policeTarget,
+        this.world.nightFactor,
+        (hit) => this.applyCrashDamage(hit, false),
+        () => this.handleBusted(),
+        () => {
+          this.sound.playEscapeChime();
+          this.hud.showBanner('ESCAPED!', 'Lost Gujarat Police pursuit', 'is-escaped', 2500);
+        }
+      );
+
+      // Check if player is inside either Auto Repair Shop drive-in bay or at Village Safe House door!
+      this.nearRepairBay = false;
+      const fxCheck = this.player.active ? this.player.x : this.physics.x;
+      const fzCheck = this.player.active ? this.player.z : this.physics.z;
+      if (this.world.repairPads) {
+        for (let i = 0; i < this.world.repairPads.length; i++) {
+          const rp = this.world.repairPads[i];
+          if (Math.hypot(fxCheck - rp.x, fzCheck - rp.z) < 6.2) {
+            this.nearRepairBay = true;
+            break;
+          }
         }
       }
-    }
-    const sh = WORLD_CONFIG.landmarks.safeHouse;
-    this.nearSafeHouse = !!(sh && !this.isResting && !this.inGarage && Math.hypot(fxCheck - sh.doorX, fzCheck - sh.doorZ) < (this.player.active ? 5.2 : 8.5));
+      const sh = WORLD_CONFIG.landmarks.safeHouse;
+      this.nearSafeHouse = !!(sh && !this.isResting && !this.inGarage && Math.hypot(fxCheck - sh.doorX, fzCheck - sh.doorZ) < (this.player.active ? 5.2 : 8.5));
 
-    // Check if player drove into Vyara Custom Garage cyan marker ring at low speed (< ~15 km/h)
-    const cg = WORLD_CONFIG.landmarks.customGarage;
-    const speedKmh = Math.abs(this.physics.speed) * 3.6;
-    this.nearGarage = !!(cg && !this.player.active && !this.inGarage && Math.hypot(fxCheck - cg.markerX, fzCheck - cg.markerZ) < 6.0 && speedKmh < 15);
-    this.hud.setGaragePromptVisible?.(this.nearGarage);
+      // Check if player drove into Vyara Custom Garage cyan marker ring at low speed (< ~15 km/h)
+      const cg = WORLD_CONFIG.landmarks.customGarage;
+      const speedKmh = Math.abs(this.physics.speed) * 3.6;
+      this.nearGarage = !!(cg && !this.player.active && !this.inGarage && Math.hypot(fxCheck - cg.markerX, fzCheck - cg.markerZ) < 6.0 && speedKmh < 15);
+      this.hud.setGaragePromptVisible?.(this.nearGarage);
 
-    // Visual sync
-    this.syncVehicleVisuals(dt);
-    if (!this.activeTrafficVehicle && this.vehicleModel?.body.userData.twistZ) {
-      this.vehicleModel.body.rotation.z += this.vehicleModel.body.userData.twistZ;
+      // Visual sync
+      this.syncVehicleVisuals(dt);
+      if (!this.activeTrafficVehicle && this.vehicleModel?.body.userData.twistZ) {
+        this.vehicleModel.body.rotation.z += this.vehicleModel.body.userData.twistZ;
+      }
+      this.missions?.update(dt, focusPos, this.player.active ? 0 : this.physics.speed, this.player.active);
+      this.world.update(dt, focusPos, !this.player.active, this.inGarage, this.sound);
+      this.livingHumans?.update(dt, focusPos, this.physics, this.world.railwaySystem, this.camera);
+      this.envManager?.updateLighting(this.world.nightFactor, this.world.rainFactor);
+      if (this.world?.fog?.color) {
+        this.renderer.setClearColor(this.world.fog.color, 1);
+      }
+      this.particles.update(dt, this.physics, this.quality, this.damageState.total, this.player);
+      this.updateCamera(dt);
+      this.rain?.update(dt, this.camera.position, this.world.rainFactor, this.quality);
     }
-    const focusPos = this.player.active ? this.player : this.physics;
-    this.missions?.update(dt, focusPos, this.player.active ? 0 : this.physics.speed, this.player.active);
-    this.world.update(dt, focusPos, !this.player.active, this.inGarage, this.sound);
-    this.livingHumans?.update(dt, focusPos, this.physics, this.world.railwaySystem, this.camera);
-    this.envManager?.updateLighting(this.world.nightFactor, this.world.rainFactor);
-    if (this.world?.fog?.color) {
-      this.renderer.setClearColor(this.world.fog.color, 1);
-    }
-    this.particles.update(dt, this.physics, this.quality, this.damageState.total, this.player);
-    this.updateCamera(dt);
-    this.rain?.update(dt, this.camera.position, this.world.rainFactor, this.quality);
 
     // Dynamic Nitro Boost camera FOV rush!
     const baseFov = window.innerWidth < window.innerHeight ? 70 : 62;

@@ -585,6 +585,15 @@ export function sampleSurface(x, z, includeRamps = true) {
 // Exact rendered terrain mesh height grid (barycentric interpolation matching PlaneGeometry.rotateX(-PI/2)!)
 // First quad indices verified: [0, 3, 1, 3, 4, 1] -> triangles (a, c, b) and (c, d, b)
 let _terrainGrid = null;
+let _terrainOverride = null;
+
+export function setActiveTerrainOverride(overrideObj = null) {
+  _terrainOverride = overrideObj;
+}
+
+export function getActiveTerrainOverride() {
+  return _terrainOverride;
+}
 
 export function registerTerrainGrid(size, segments, heightsFloat32) {
   _terrainGrid = {
@@ -598,10 +607,13 @@ export function registerTerrainGrid(size, segments, heightsFloat32) {
 }
 
 export function hasBarycentricTerrain() {
-  return _terrainGrid !== null;
+  return _terrainOverride ? true : _terrainGrid !== null;
 }
 
 export function sampleBarycentricTerrainY(x, z) {
+  if (_terrainOverride?.sampleBarycentricTerrainY) {
+    return _terrainOverride.sampleBarycentricTerrainY(x, z);
+  }
   const g = _terrainGrid;
   if (!g) return null;
   const gx = clamp((x + g.half) / g.cell, 0, g.segments - 1e-5);
@@ -632,6 +644,9 @@ export function sampleBarycentricTerrainY(x, z) {
 // Fast exact terrain-aware height query:
 // When barycentric grid is registered, ground/grass/dirt/hill heights match the rendered triangles to 0.000m!
 export function sampleHeight(x, z, includeRamps = true) {
+  if (_terrainOverride?.sampleHeight) {
+    return _terrainOverride.sampleHeight(x, z, includeRamps);
+  }
   const base = sampleSurface(x, z, includeRamps);
   if (_terrainGrid && base.bumpType === null && base.surface !== 'asphalt') {
     const exactY = sampleBarycentricTerrainY(x, z);
@@ -642,6 +657,9 @@ export function sampleHeight(x, z, includeRamps = true) {
 
 // Unified aliases requested for players, AI traffic, and walking NPCs crossing roads & bridges ("pul")
 export function getGroundHeight(x, z) {
+  if (_terrainOverride?.getGroundHeight) {
+    return _terrainOverride.getGroundHeight(x, z);
+  }
   if (_terrainGrid) {
     const exactY = sampleBarycentricTerrainY(x, z);
     if (exactY !== null) return exactY;
@@ -650,11 +668,15 @@ export function getGroundHeight(x, z) {
 }
 
 export function getRoadSurfaceHeight(x, z) {
+  if (_terrainOverride?.getRoadSurfaceHeight) {
+    return _terrainOverride.getRoadSurfaceHeight(x, z);
+  }
   return sampleSurface(x, z, true).height;
 }
 
 // Smooth 0..1 factor for how deep the player is inside the peaceful Gam countryside zone
 export function getGamPeaceFactor(x, z) {
+  if (_terrainOverride) return 0;
   const gam = WORLD_CONFIG.landmarks.gam;
   if (!gam) return 0;
   const d = Math.hypot(x - gam.x, z - gam.z);
@@ -663,6 +685,7 @@ export function getGamPeaceFactor(x, z) {
 
 // Smooth 0..1 factor for relaxing ambient ocean waves sound near Sea Beach Coast
 export function getBeachWaveFactor(x, z) {
+  if (_terrainOverride) return 0;
   if (Math.abs(x) > 195) return 0;
   const xFade = 1 - smoothstep(130, 195, Math.abs(x));
   const zFade = smoothstep(-225, -285, z);
@@ -672,6 +695,9 @@ export function getBeachWaveFactor(x, z) {
 // Single source of truth for all water bodies on the Vyara map (Talav Lake + winding Nadi River + Arabian Sea).
 // Elevated bridge deck at NH-53 (12, 210) naturally stays dry because groundY > waterLevel!
 export function sampleWaterZone(x, z, groundYOverride = null) {
+  if (_terrainOverride?.sampleWaterZone) {
+    return _terrainOverride.sampleWaterZone(x, z, groundYOverride);
+  }
   const groundY = groundYOverride !== null ? groundYOverride : sampleHeight(x, z, false);
   let waterLevel = -999;
   let body = null;

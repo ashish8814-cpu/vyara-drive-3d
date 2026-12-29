@@ -97,7 +97,6 @@ export class VehiclePhysics {
       if (hw.dist < 160) {
         this.x = hw.px;
         this.z = hw.pz;
-        // Align tangent along highway counter-clockwise direction
         this.yaw = Math.atan2(-hw.nz, hw.nx) + Math.PI;
       } else {
         const sp = WORLD_CONFIG.landmarks.spawn;
