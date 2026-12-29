@@ -845,4 +845,75 @@ export class SoundEngine {
       o.stop(t + 0.48);
     });
   }
+
+  // Deep Indian Railways WAP locomotive dual-tone horn (fades naturally with distance!)
+  playTrainHorn(dist = 40) {
+    if (!this.initialized || !this.ctx || this.muted || this.ctx.state !== 'running') return;
+    if (dist > 260) return;
+    const now = this.ctx.currentTime;
+    const vol = Math.min(0.28, Math.max(0.025, (1 - dist / 260) * 0.28));
+    [146.83, 185.0, 293.66].forEach((f, idx) => {
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      const lp = this.ctx.createBiquadFilter();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(f, now);
+      lp.type = 'lowpass';
+      lp.frequency.value = idx === 2 ? 980 : 620;
+      const gainMul = idx === 2 ? 0.28 : 0.55;
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(vol * gainMul, now + 0.08);
+      g.gain.setValueAtTime(vol * gainMul, now + 0.95);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 1.45);
+      o.connect(lp);
+      lp.connect(g);
+      g.connect(this.bus);
+      o.start(now);
+      o.stop(now + 1.5);
+    });
+  }
+
+  // Classic railway level crossing (phatak) metallic warning ding-ding chime
+  playCrossingChime(dist = 35) {
+    if (!this.initialized || !this.ctx || this.muted || this.ctx.state !== 'running') return;
+    if (dist > 110) return;
+    const now = this.ctx.currentTime;
+    const vol = Math.min(0.14, Math.max(0.015, (1 - dist / 110) * 0.14));
+    [0, 0.22].forEach((offset) => {
+      const t = now + offset;
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(1480, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(vol, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      o.connect(g);
+      g.connect(this.bus);
+      o.start(t);
+      o.stop(t + 0.2);
+    });
+  }
+
+  // Soft modern elevated Metro station chime
+  playMetroChime(dist = 35) {
+    if (!this.initialized || !this.ctx || this.muted || this.ctx.state !== 'running') return;
+    if (dist > 130) return;
+    const now = this.ctx.currentTime;
+    const vol = Math.min(0.13, Math.max(0.015, (1 - dist / 130) * 0.13));
+    [659.25, 987.77].forEach((f, i) => {
+      const t = now + i * 0.14;
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(vol, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+      o.connect(g);
+      g.connect(this.bus);
+      o.start(t);
+      o.stop(t + 0.38);
+    });
+  }
 }

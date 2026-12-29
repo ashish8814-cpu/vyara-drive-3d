@@ -1,5 +1,12 @@
 // Single source of truth for Mini-India terrain height, NH-48 loop, dirt trail, ghat road, speed breakers, & potholes
 import { WORLD_CONFIG, SPEED_BREAKERS, POTHOLES, STUNT_RAMPS } from './config.js';
+import {
+  SMOOTH_TOWN_ROADS,
+  TOWN_SPEED_BREAKERS,
+  ROAD_BRIDGE_2,
+  getRailDist,
+  distToPolyline,
+} from './transitConfig.js';
 
 const { hx, hz, radius, halfWidth, curbWidth, shoulderWidth } = WORLD_CONFIG.highway;
 
@@ -396,9 +403,39 @@ export function sampleSurface(x, z, includeRamps = true) {
     }
   }
 
+  // New connected paved town roads (Station Ave, City-Bus Blvd, Kanpura-Fort Link, River Front Rd, Bridge #2 Link)
+  let townRoadDist = Infinity;
+  let townHalfW = 4.2;
+  for (let i = 0; i < SMOOTH_TOWN_ROADS.length; i++) {
+    const tr = SMOOTH_TOWN_ROADS[i];
+    const d = distToPolyline(tr.points, x, z, false);
+    if (d < townRoadDist) {
+      townRoadDist = d;
+      townHalfW = tr.halfWidth;
+    }
+  }
+  const br2Dist = Math.hypot(x - ROAD_BRIDGE_2.x, z - ROAD_BRIDGE_2.z);
+  const br2Ramp = br2Dist < 34 ? (1 - smoothstep(10, 34, br2Dist)) * ROAD_BRIDGE_2.deckY : 0;
+  if (townRoadDist < townHalfW + 8.5) {
+    const nearHwBlend = smoothstep(halfWidth + 0.5, halfWidth + 14, hw.dist);
+    const flatTownY = Math.max(0.42, getHighwayBaseHeight(x, z) * (1 - nearHwBlend) + 0.42 * nearHwBlend) + br2Ramp * nearHwBlend;
+    // Keep tighter blend over the Nadi River channel so water flows cleanly beneath Bridge #2!
+    const edgeOut = br2Dist < 22 ? townHalfW + 1.1 : townHalfW + 8.2;
+    const trBlend = 1 - smoothstep(townHalfW + 0.5, edgeOut, townRoadDist);
+    if (hw.dist > halfWidth + 0.6) {
+      h = h * (1 - trBlend) + flatTownY * trBlend;
+      if (townRoadDist <= townHalfW + 0.35) {
+        surface = 'asphalt';
+      } else if (townRoadDist <= townHalfW + 1.8 && surface === 'grass') {
+        surface = 'dirt';
+      }
+    }
+  }
+
   // Add authentic yellow-black Speed Breakers (smooth sinusoidal hump)
-  for (let i = 0; i < SPEED_BREAKERS.length; i++) {
-    const sb = SPEED_BREAKERS[i];
+  const allSpeedBreakers = SPEED_BREAKERS.concat(TOWN_SPEED_BREAKERS);
+  for (let i = 0; i < allSpeedBreakers.length; i++) {
+    const sb = allSpeedBreakers[i];
     const cosA = Math.cos(sb.angle);
     const sinA = Math.sin(sb.angle);
     const dx = x - sb.x;
@@ -448,17 +485,27 @@ export function sampleSurface(x, z, includeRamps = true) {
     }
   }
 
-  // Combine highway, Saputara Ghat, peaceful Gam & Sea Beach road distances so props never spawn inside ANY drivable road!
+  // Combine highway, town roads, rail track, Saputara Ghat, peaceful Gam & Sea Beach road distances so props never spawn on lanes/tracks!
+  const railDist = getRailDist(x, z);
   return {
     height: h,
     surface,
     bumpType,
     rampSlope,
-    roadDist: Math.min(hw.dist, ghat.dist + 2.6, gamRoad.dist + 4.0, beachRoadDist + 1.8),
+    roadDist: Math.min(
+      hw.dist,
+      ghat.dist + 2.6,
+      gamRoad.dist + 4.0,
+      beachRoadDist + 1.8,
+      townRoadDist + (9.0 - townHalfW),
+      railDist + 4.2
+    ),
     hwDist: hw.dist,
     ghatDist: ghat.dist,
     gamDist: gamRoad.dist,
     beachRoadDist,
+    townRoadDist,
+    railDist,
   };
 }
 

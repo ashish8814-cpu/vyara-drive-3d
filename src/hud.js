@@ -4,6 +4,14 @@ import { SMOOTH_DIRT_MAIN, SMOOTH_DIRT_SPUR, SMOOTH_GHAT_ROAD, SMOOTH_RIVER, SMO
 import { MISSIONS, formatINR } from './missions.js';
 import { computeGpsRoute, getGpsSteerTarget, getRouteDistance, formatGpsDistance } from './gps.js';
 import { GARAGE_CATEGORIES, GARAGE_ITEMS, getGarageItem, makeItemKey } from './garageConfig.js';
+import {
+  SMOOTH_TOWN_ROADS,
+  RAIL_LOOP,
+  RAILWAY_STATIONS,
+  METRO_LOOP,
+  METRO_STATIONS,
+  BUS_STOPS,
+} from './transitConfig.js';
 
 export class HudManager {
   constructor(callbacks) {
@@ -213,16 +221,45 @@ export class HudManager {
     drawPad(WORLD_CONFIG.landmarks.busStand.x, WORLD_CONFIG.landmarks.busStand.z, 10, 10, 'rgba(239, 68, 68, 0.42)');
     drawPad(WORLD_CONFIG.landmarks.vyaraFort.x, WORLD_CONFIG.landmarks.vyaraFort.z, 12, 10, 'rgba(217, 119, 6, 0.46)');
 
-    // Western Railway dashed track line passing Vyara Railway Station!
-    const stTop = toMap(111, -32);
-    const stBot = toMap(111, 86);
+    // Connected Town Roads (Station Ave, City-Bus Blvd, Kanpura-Fort, River Front, Bridge #2 Link)
+    ctx.strokeStyle = 'rgba(203, 213, 225, 0.78)';
+    ctx.lineWidth = 2.6 * scale;
+    SMOOTH_TOWN_ROADS.forEach((tr) => {
+      ctx.beginPath();
+      tr.points.forEach((p, i) => {
+        const m = toMap(p.x, p.z);
+        if (i === 0) ctx.moveTo(m.mx, m.my);
+        else ctx.lineTo(m.mx, m.my);
+      });
+      ctx.stroke();
+    });
+
+    // Ground Indian Railways closed loop (dashed amber/gold track!)
     ctx.save();
-    ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
-    ctx.lineWidth = 2.0 * scale;
-    ctx.setLineDash([4 * scale, 3 * scale]);
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.9)';
+    ctx.lineWidth = 2.2 * scale;
+    ctx.setLineDash([4.5 * scale, 2.8 * scale]);
     ctx.beginPath();
-    ctx.moveTo(stTop.mx, stTop.my);
-    ctx.lineTo(stBot.mx, stBot.my);
+    RAIL_LOOP.forEach((p, i) => {
+      const m = toMap(p.x, p.z);
+      if (i === 0) ctx.moveTo(m.mx, m.my);
+      else ctx.lineTo(m.mx, m.my);
+    });
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+
+    // Elevated Metro Rail closed viaduct loop (solid bright cyan!)
+    ctx.save();
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.9)';
+    ctx.lineWidth = 2.1 * scale;
+    ctx.beginPath();
+    METRO_LOOP.forEach((p, i) => {
+      const m = toMap(p.x, p.z);
+      if (i === 0) ctx.moveTo(m.mx, m.my);
+      else ctx.lineTo(m.mx, m.my);
+    });
+    ctx.closePath();
     ctx.stroke();
     ctx.restore();
 
@@ -663,7 +700,7 @@ export class HudManager {
 
   // Lightweight zoomed GTA-style GPS Radar: player always centered, arrow rotates with heading,
   // road network scrolls smoothly beneath, nearby landmark badges stay crisp & upright!
-  drawRadarOverlay(ctx, staticImg, sz, activeX, activeZ, activeYaw, onFoot, physics, traffic, police = null, missionSystem = null) {
+  drawRadarOverlay(ctx, staticImg, sz, activeX, activeZ, activeYaw, onFoot, physics, traffic, police = null, missionSystem = null, railwaySystem = null) {
     const half = sz * 0.5;
     const baseSz = this.radarBaseSize;
     const zoom = 2.05; // Tight GTA-style street/highway radar zoom around the player!
@@ -886,6 +923,76 @@ export class HudManager {
       }
     }
 
+    // Compact Transit Station Icons: Bus Stops, Railway Stations (R), & Metro Stations (M)
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '900 7.2px system-ui, sans-serif';
+    for (let i = 0; i < BUS_STOPS.length; i++) {
+      const bs = BUS_STOPS[i];
+      const pt = toRadar(bs.x, bs.z);
+      if (Math.hypot(pt.rx - half, pt.ry - half) > half) continue;
+      ctx.fillStyle = '#ea580c';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.1;
+      ctx.fillRect(pt.rx - 4.2, pt.ry - 4.2, 8.4, 8.4);
+      ctx.strokeRect(pt.rx - 4.2, pt.ry - 4.2, 8.4, 8.4);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText('B', pt.rx, pt.ry + 0.5);
+    }
+    for (let i = 0; i < RAILWAY_STATIONS.length; i++) {
+      const rs = RAILWAY_STATIONS[i];
+      const pt = toRadar(rs.trackX, rs.trackZ);
+      if (Math.hypot(pt.rx - half, pt.ry - half) > half) continue;
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(pt.rx, pt.ry, 5.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.fillText('R', pt.rx, pt.ry + 0.5);
+    }
+    for (let i = 0; i < METRO_STATIONS.length; i++) {
+      const ms = METRO_STATIONS[i];
+      const pt = toRadar(ms.trackX, ms.trackZ);
+      if (Math.hypot(pt.rx - half, pt.ry - half) > half) continue;
+      ctx.fillStyle = '#06b6d4';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(pt.rx, pt.ry, 5.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#082f49';
+      ctx.fillText('M', pt.rx, pt.ry + 0.5);
+    }
+
+    // Live moving Railway Train (red-gold) & Elevated Metro Train (bright cyan) dots!
+    const tState = railwaySystem?.getMapState?.();
+    if (tState) {
+      const tp = toRadar(tState.train.x, tState.train.z);
+      if (Math.hypot(tp.rx - half, tp.ry - half) <= half + 4) {
+        ctx.fillStyle = '#ef4444';
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(tp.rx, tp.ry, 4.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      const mp = toRadar(tState.metro.x, tState.metro.z);
+      if (Math.hypot(mp.rx - half, mp.ry - half) <= half + 4) {
+        ctx.fillStyle = '#22d3ee';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(mp.rx, mp.ry, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
     // Flashing Red/Blue Police Jeep blips (clamped to radar edge so player sees approach direction!)
     if (police && police.stars > 0 && police.units) {
       const redFlash = Math.sin(performance.now() * 0.015) >= 0;
@@ -941,7 +1048,7 @@ export class HudManager {
     ctx.restore(); // end circle clip
   }
 
-  drawDynamicMapOverlay(ctx, staticImg, sz, activeX, activeZ, activeYaw, onFoot, physics, traffic, missionSystem = null) {
+  drawDynamicMapOverlay(ctx, staticImg, sz, activeX, activeZ, activeYaw, onFoot, physics, traffic, missionSystem = null, railwaySystem = null) {
     ctx.clearRect(0, 0, sz, sz);
     ctx.drawImage(staticImg, 0, 0);
     const toMap = this.getMapConverter(sz);
@@ -1007,6 +1114,40 @@ export class HudManager {
       });
     }
 
+    // Transit Station icons (Railway R, Metro M, Bus Stops B)
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `900 ${Math.round(2.7 * scale)}px system-ui, sans-serif`;
+    BUS_STOPS.forEach((bs) => {
+      const m = toMap(bs.x, bs.z);
+      ctx.fillStyle = '#ea580c';
+      ctx.fillRect(m.mx - 1.6 * scale, m.my - 1.6 * scale, 3.2 * scale, 3.2 * scale);
+    });
+    RAILWAY_STATIONS.forEach((rs) => {
+      const m = toMap(rs.trackX, rs.trackZ);
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(m.mx, m.my, 2.4 * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.fillText('R', m.mx, m.my + 0.5);
+    });
+    METRO_STATIONS.forEach((ms) => {
+      const m = toMap(ms.trackX, ms.trackZ);
+      ctx.fillStyle = '#06b6d4';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(m.mx, m.my, 2.4 * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#082f49';
+      ctx.fillText('M', m.mx, m.my + 0.5);
+    });
+
     // Moving NH-53 traffic dots
     if (traffic && traffic.vehicles) {
       ctx.fillStyle = '#fde047';
@@ -1017,6 +1158,28 @@ export class HudManager {
         ctx.arc(tm.mx, tm.my, 1.9 * scale, 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+
+    // Live moving Railway Train & Elevated Metro Train dots on Full Map!
+    const tState = railwaySystem?.getMapState?.();
+    if (tState) {
+      const tp = toMap(tState.train.x, tState.train.z);
+      ctx.fillStyle = '#ef4444';
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.arc(tp.mx, tp.my, 2.6 * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      const mp = toMap(tState.metro.x, tState.metro.z);
+      ctx.fillStyle = '#22d3ee';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.arc(mp.mx, mp.my, 2.5 * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
     }
 
     // Parked car pin when player is on foot
@@ -1310,7 +1473,7 @@ export class HudManager {
     this.restOverlayEl?.classList.toggle('is-visible', !!visible);
   }
 
-  update(physics, player = null, traffic = null, damageTotal = 0, nearRepairBay = false, enterTarget = null, police = null, missionSystem = null, nearSafeHouse = false) {
+  update(physics, player = null, traffic = null, damageTotal = 0, nearRepairBay = false, enterTarget = null, police = null, missionSystem = null, nearSafeHouse = false, railwaySystem = null) {
     this.updatePoliceHud(police);
     const onFoot = !!(player && player.active);
     const speedVal = onFoot ? Math.abs(player.speed) : physics.speed;
@@ -1431,12 +1594,12 @@ export class HudManager {
 
     // Always update compact zoomed GTA-style GPS radar
     if (this.mapCtx && this.staticRadar) {
-      this.drawRadarOverlay(this.mapCtx, this.staticRadar, 168, activeX, activeZ, activeYaw, onFoot, physics, traffic, police, missionSystem);
+      this.drawRadarOverlay(this.mapCtx, this.staticRadar, 168, activeX, activeZ, activeYaw, onFoot, physics, traffic, police, missionSystem, railwaySystem);
     }
 
     // Update Full-Screen Interactive Map & live distances when open
     if (this.mapModal?.classList.contains('is-open') && this.fullMapCtx && this.staticFull) {
-      this.drawDynamicMapOverlay(this.fullMapCtx, this.staticFull, 440, activeX, activeZ, activeYaw, onFoot, physics, traffic, missionSystem);
+      this.drawDynamicMapOverlay(this.fullMapCtx, this.staticFull, 440, activeX, activeZ, activeYaw, onFoot, physics, traffic, missionSystem, railwaySystem);
       this.destListEl?.querySelectorAll('.dest-item').forEach((row) => {
         if (row.dataset.missionId) {
           const m = MISSIONS.find((x) => x.id === row.dataset.missionId);

@@ -18,6 +18,7 @@ import { MissionSystem, formatINR } from './missions.js';
 import { createFloatingGpsArrow, getGpsSteerTarget } from './gps.js';
 import { saveManager } from './saveManager.js';
 import { getGarageItem, makeItemKey } from './garageConfig.js';
+import { LivingHumansManager } from './livingHumans.js';
 
 const CAMERA_MODES = ['Chase', 'Hood', 'Orbit'];
 const TIME_MODES = ['day', 'sunset', 'night', 'auto'];
@@ -53,6 +54,7 @@ class BharatDriveGame {
     // Build Mini-India World & Systems
     this.world = new MiniIndiaWorld(this.scene);
     this.traffic = new TrafficManager(this.scene, this.world.highwayLoop);
+    this.livingHumans = new LivingHumansManager(this.scene, this.traffic, this.world.nightMaterials);
     this.police = new PoliceSystem(this.scene);
     this.police.setEventCallback((evt) => {
       if (evt.type === 'wanted') {
@@ -1341,7 +1343,7 @@ class BharatDriveGame {
       }
     }
 
-    // Authentic NH-53 Indian Traffic AI (smart overtaking, honking & solid collisions!)
+    // Authentic NH-53 Indian Traffic AI (smart overtaking, honking, phatak stopping & solid collisions!)
     this.traffic.update(
       dt,
       this.world.nightFactor,
@@ -1350,7 +1352,8 @@ class BharatDriveGame {
       activeInput.horn,
       (hit) => this.applyCrashDamage(hit, true),
       this.personalCarPos,
-      (type, dist) => this.sound.playTrafficHorn(type, dist)
+      (type, dist) => this.sound.playTrafficHorn(type, dist),
+      this.world.railwaySystem
     );
 
     // GTA 5-Style Indian Police Jeep Pursuit AI (1–3 Stars, 15s Escape, 4s Pinned Busted!)
@@ -1396,7 +1399,8 @@ class BharatDriveGame {
     }
     const focusPos = this.player.active ? this.player : this.physics;
     this.missions?.update(dt, focusPos, this.player.active ? 0 : this.physics.speed, this.player.active);
-    this.world.update(dt, focusPos, !this.player.active, this.inGarage);
+    this.world.update(dt, focusPos, !this.player.active, this.inGarage, this.sound);
+    this.livingHumans?.update(dt, focusPos, this.physics, this.world.railwaySystem);
     this.envManager?.updateLighting(this.world.nightFactor, this.world.rainFactor);
     if (this.world?.fog?.color) {
       this.renderer.setClearColor(this.world.fog.color, 1);
@@ -1470,7 +1474,7 @@ class BharatDriveGame {
       }
     }
 
-    this.hud.update(this.physics, this.player, this.traffic, this.damageState.total, this.nearRepairBay, this.nearbyEnterTarget, this.police, this.missions, this.nearSafeHouse);
+    this.hud.update(this.physics, this.player, this.traffic, this.damageState.total, this.nearRepairBay, this.nearbyEnterTarget, this.police, this.missions, this.nearSafeHouse, this.world.railwaySystem);
 
     this.renderer.render(this.scene, this.camera);
   }

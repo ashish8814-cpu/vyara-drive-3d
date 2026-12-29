@@ -32,6 +32,8 @@ import { NpcCrowdManager } from './npcCrowd.js';
 import { buildPeacefulGamVillage } from './gam.js';
 import { buildSeaBeachCoast } from './beach.js';
 import { buildCustomGarageBay } from './garage.js';
+import { buildCityExpansion } from './cityExpansion.js';
+import { RailwayAndMetroSystem } from './railwayAndMetro.js';
 
 function createSkyCloudTexture() {
   const c = document.createElement('canvas');
@@ -361,7 +363,10 @@ export class MiniIndiaWorld {
     const extra = buildExpandedWorldZones(this.scene, this.nightMaterials, this.nightLights, this.npcs);
     this.repairPads = extra.repairPads || [];
     this.boats = extra.boats || [];
+    this.riverTex = extra.riverTex || null;
     buildVyaraLandmarks(this.scene, this.nightMaterials, this.nightLights, this.npcs);
+    this.cityExpansion = buildCityExpansion(this.scene, this.nightMaterials, this.colliders);
+    this.railwaySystem = new RailwayAndMetroSystem(this.scene, this.nightMaterials, this.nightLights, this.colliders);
     this.npcCrowd = new NpcCrowdManager(this.scene);
     this.beacon = createWaypointBeacon(this.scene);
 
@@ -1670,8 +1675,14 @@ export class MiniIndiaWorld {
     this.beacon.group.visible = true;
   }
 
-  update(dt, carPos, carActive = true, inGarage = false) {
+  update(dt, carPos, carActive = true, inGarage = false, soundEngine = null) {
     let dirty = false;
+    if (this.riverTex) {
+      this.riverTex.offset.y -= dt * 0.22;
+    }
+    if (this.railwaySystem) {
+      this.railwaySystem.update(dt, carPos, soundEngine);
+    }
     if (this.autoCycle) {
       // Optional gentle continuous Day -> Sunset -> Night loop
       this.targetNight = (Math.sin(performance.now() * 0.00008 - Math.PI * 0.5) + 1) * 0.5;

@@ -196,15 +196,39 @@ function buildWaterRibbon(points, width, waterY) {
 }
 
 export function buildExpandedWorldZones(scene, nightMaterials, nightLights, npcs) {
-  // === 1. WINDING RIVER (NADI) ===
+  // === 1. WINDING RIVER (NADI) WITH ANIMATED UV-SCROLLING WATER RIPPLES ===
+  const rCanvas = document.createElement('canvas');
+  rCanvas.width = 256;
+  rCanvas.height = 256;
+  const rCtx = rCanvas.getContext('2d');
+  rCtx.fillStyle = '#197ea4';
+  rCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 48; i++) {
+    const x = (i * 53) % 256;
+    const y = (i * 37) % 256;
+    const w = 18 + (i % 5) * 8;
+    const grad = rCtx.createLinearGradient(x, y, x, y + 28);
+    grad.addColorStop(0, 'rgba(186,230,253,0)');
+    grad.addColorStop(0.5, i % 3 === 0 ? 'rgba(224,242,254,0.34)' : 'rgba(56,189,248,0.22)');
+    grad.addColorStop(1, 'rgba(186,230,253,0)');
+    rCtx.fillStyle = grad;
+    rCtx.fillRect(x, y, w, 28);
+  }
+  const riverTex = new THREE.CanvasTexture(rCanvas);
+  riverTex.wrapS = THREE.RepeatWrapping;
+  riverTex.wrapT = THREE.RepeatWrapping;
+  riverTex.repeat.set(2, 16);
+  if ('colorSpace' in riverTex) riverTex.colorSpace = THREE.SRGBColorSpace;
+
   const riverMat = new THREE.MeshStandardMaterial({
-    color: 0x1d82a8,
-    roughness: 0.12,
-    metalness: 0.6,
+    map: riverTex,
+    color: 0xffffff,
+    roughness: 0.14,
+    metalness: 0.45,
     transparent: true,
     opacity: 0.88,
   });
-  const riverGeo = buildWaterRibbon(SMOOTH_RIVER, 25, -0.68);
+  const riverGeo = buildWaterRibbon(SMOOTH_RIVER, 26, -0.68);
   const riverMesh = new THREE.Mesh(riverGeo, riverMat);
   scene.add(riverMesh);
 
@@ -761,7 +785,7 @@ export function buildExpandedWorldZones(scene, nightMaterials, nightLights, npcs
   makePersonNPC({ x: rPos.x + 1.5, z: rPos.z - 6.8, rotY: 0.3, shirt: 0xbe123c, pants: 0xfacc15, isWoman: true, wave: false, npcs, scene });
   makePersonNPC({ x: rPos.x - 3.6, z: rPos.z - 11.4, rotY: Math.PI * 0.5, shirt: 0x2563eb, pants: 0x1e293b, walkAxis: 'x', walkRange: 5, walkSpeed: 1.1, npcs, scene });
 
-  return { repairPads, boats };
+  return { repairPads, boats, riverTex };
 }
 
 // Glowing 3D GPS Waypoint Purple/Cyan Light Pillar + Spinning Diamond Marker

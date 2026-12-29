@@ -294,25 +294,74 @@ function makeBusMesh(headMat, tailMat, brand, route, baseHex, stripeHex, plateNu
   const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd4d8de, roughness: 0.18, metalness: 0.9 });
   const amberMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
 
-  // Main multi-face bus shell with realistic side livery & window bays!
+  // Lower bus shell (leaves upper window bay open so seated GLB passengers are clearly visible inside!)
   const body = new THREE.Mesh(
-    new THREE.BoxGeometry(2.44, 2.48, 8.4),
-    [sideMat, sideMat, roofMat, darkMat, bodyMat, bodyMat]
+    new THREE.BoxGeometry(2.44, 1.32, 8.4),
+    [bodyMat, bodyMat, darkMat, darkMat, bodyMat, bodyMat]
   );
-  body.position.set(0, 1.72, 0);
+  body.position.set(0, 1.14, 0);
   body.castShadow = true;
   g.add(body);
 
+  // Side livery stripe belt below windows
+  const sideStripe = new THREE.Mesh(
+    new THREE.BoxGeometry(2.46, 0.24, 8.42),
+    new THREE.MeshStandardMaterial({ color: stripeHex, roughness: 0.42 })
+  );
+  sideStripe.position.set(0, 1.24, 0);
+  g.add(sideStripe);
+
+  // Interior floor & seat row benches for seated passengers
+  const intFloor = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.12, 8.0), darkMat);
+  intFloor.position.set(0, 0.88, 0);
+  g.add(intFloor);
+  [2.05, 0.35, -1.35, -2.95].forEach((sz) => {
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.32, 0.54), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 }));
+    const bl = bench.clone();
+    bl.position.set(-0.72, 1.04, sz);
+    const br = bench.clone();
+    br.position.set(0.72, 1.04, sz);
+    g.add(bl, br);
+  });
+
+  // Upper roof canopy & thin window pillars framing semi-transparent glass
+  const roofCap = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.32, 8.4), roofMat);
+  roofCap.position.set(0, 2.82, 0);
+  roofCap.castShadow = true;
+  g.add(roofCap);
+  [-4.0, -2.2, -0.4, 1.4, 3.2, 4.0].forEach((pz) => {
+    [-1.18, 1.18].forEach((px) => {
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.96, 0.14), bodyMat);
+      pil.position.set(px, 2.24, pz);
+      g.add(pil);
+    });
+  });
+
+  // Semi-transparent tinted side windows revealing seated humans inside!
+  const sideGlassMat = new THREE.MeshStandardMaterial({
+    color: 0x1e3a5f,
+    roughness: 0.12,
+    metalness: 0.45,
+    transparent: true,
+    opacity: 0.32,
+    depthWrite: false,
+  });
+  [-1.22, 1.22].forEach((wx) => {
+    const sWin = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.92, 7.9), sideGlassMat);
+    sWin.position.set(wx, 2.24, 0);
+    g.add(sWin);
+  });
+
   // Panoramic split front windshield + twin wiper blades + LED destination marquee!
-  const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(2.26, 1.18, 0.08), glassMat);
-  frontGlass.position.set(0, 2.02, 4.22);
+  const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(2.26, 1.08, 0.08), sideGlassMat);
+  frontGlass.position.set(0, 2.18, 4.22);
   const ledBoard = new THREE.Mesh(
     new THREE.BoxGeometry(1.76, 0.28, 0.09),
     new THREE.MeshBasicMaterial({ map: ledTex })
   );
-  ledBoard.position.set(0, 2.74, 4.22);
+  ledBoard.position.set(0, 2.84, 4.22);
   const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.82, 0.08), glassMat);
-  rearGlass.position.set(0, 2.16, -4.22);
+  rearGlass.position.set(0, 2.22, -4.22);
   g.add(frontGlass, ledBoard, rearGlass);
 
   [-0.52, 0.52].forEach((wx) => {
@@ -700,7 +749,7 @@ export class TrafficManager {
     }
   }
 
-  update(dt, nightFactor, playerCar, playerOnFoot, hornActive, onCollision, parkedPersonalPos = null, onHorn = null) {
+  update(dt, nightFactor, playerCar, playerOnFoot, hornActive, onCollision, parkedPersonalPos = null, onHorn = null, railwaySystem = null) {
     this.headMat.emissiveIntensity = 0.4 + nightFactor * 2.5;
     this.tailMat.emissiveIntensity = 0.4 + nightFactor * 1.9;
 
@@ -763,6 +812,11 @@ export class TrafficManager {
       let laneShift = 0;
       let shouldHonk = false;
       const lookAhead = (v.type === 'truck' || v.type === 'bus') ? 23.0 : 18.5;
+
+      // Stop AI traffic smoothly behind closed railway level crossing (phatak) gates!
+      if (railwaySystem?.isBlockedByPhatak?.(v.x, v.z, fwdXNow, fwdZNow)) {
+        targetSpeed = 0;
+      }
 
       // Helper: pick clear overtaking side (+1 or -1 in road rx frame) away from obstacle
       const pickPassSide = (obsSide) => {
