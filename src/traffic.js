@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { sampleHeight } from './terrain.js';
 import { TRAFFIC_VEHICLE_SPECS } from './config.js';
+import { BUS_STOPS } from './transitConfig.js';
 import {
   createLicensePlateTexture,
   createTruckRearTexture,
@@ -412,6 +413,14 @@ function makeBusMesh(headMat, tailMat, brand, route, baseHex, stripeHex, plateNu
     g.add(fm);
   });
 
+  // Animated front-left boarding door (slides open during 6s Bus Stop dwell so riders visibly step down/up!)
+  const busDoor = new THREE.Mesh(
+    new THREE.BoxGeometry(0.08, 1.88, 0.92),
+    new THREE.MeshStandardMaterial({ color: stripeHex, roughness: 0.35, metalness: 0.35 })
+  );
+  busDoor.position.set(-1.24, 1.56, 2.85);
+  g.add(busDoor);
+
   // 4 spinning wheels
   [[-1.12, 2.5], [1.12, 2.5], [-1.12, -2.5], [1.12, -2.5]].forEach(([x, z]) => {
     const w = makeSpinningWheel(0.46, 0.32, 0xcbd5e1, 0x181a1f, 6);
@@ -420,15 +429,16 @@ function makeBusMesh(headMat, tailMat, brand, route, baseHex, stripeHex, plateNu
     spinWheels.push({ mesh: w, r: 0.46 });
   });
 
-  [-0.88, 0.88].forEach((lx) => {
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.2, 0.08), headMat);
-    hl.position.set(lx, 0.90, 4.22);
-    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.28, 0.08), tailMat);
-    tl.position.set(lx, 1.06, -4.22);
+  // Headlights & Taillights
+  [-0.86, 0.86].forEach((lx) => {
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.08), headMat);
+    hl.position.set(lx, 0.96, 4.22);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.22, 0.08), tailMat);
+    tl.position.set(lx, 0.94, -4.22);
     g.add(hl, tl);
   });
 
-  return { mesh: g, spinWheels, radius: 2.6, length: 8.4, height: 3.3 };
+  return { mesh: g, spinWheels, busDoor, radius: 2.55, length: 8.5, height: 3.15 };
 }
 
 function makeCityCarMesh(headMat, tailMat, colorHex, plateNum, isTaxi = false) {
@@ -626,19 +636,37 @@ export class TrafficManager {
       { x: 198, z: 168 },
     ]);
 
-    // Capped at 15 active Indian AI vehicles (12 NH-53 + 2 City/ROB/Chowk + 1 Gam/Nadi Pul) for silky 60 FPS mobile!
+    // Village–City–GIDC Commuter Bus Loop (connects Peaceful Gam -> Nadi Pul -> NH-53 East -> GIDC Main Gate Bus Stop!)
+    const gidcBusRoute = this.buildCustomRoute([
+      { x: 224, z: 186 },   // Peaceful Gam Bus Stop
+      { x: 198, z: 168 },   // Nadi Pul (Gam–City River Bridge!)
+      { x: 175.1, z: 140 }, // NH-53 SE entry
+      { x: 175.1, z: 58 },  // NH-53 Highway Stop
+      { x: 180, z: 12 },    // GIDC Approach Road turnoff (40m south of Toll Plaza!)
+      { x: 206, z: -10 },
+      { x: 224, z: -34 },   // GIDC Main Gate Bus Stop (under GIDC Approach Metro Pul!)
+      { x: 248, z: -48 },   // Brief loop inside GIDC gate apron
+      { x: 224, z: -34 },
+      { x: 206, z: -10 },
+      { x: 180, z: 12 },
+      { x: 175.1, z: 86 },
+      { x: 175.1, z: 140 },
+      { x: 198, z: 168 },
+    ]);
+
+    // Capped at 16 active Indian AI vehicles (12 NH-53 + 2 City/ROB/Chowk + 1 Gam/Nadi Pul + 1 GIDC Commuter Bus = 3 active AI buses!)
     const roster = [
       // Counter-clockwise lane (same direction as player spawn!)
       { type: 'auto', dir: 1, frac: 0.08, speed: 10.5, plate: 'GJ 26 AU 4821' },
       { type: 'car', dir: 1, frac: 0.22, speed: 16.5, color: 0xf4f4f5, plate: 'GJ 26 CD 1209' },
       { type: 'truck', dir: 1, frac: 0.38, speed: 12.2, side: '#1e40af', rear: '#9a1c1c', plate: 'GJ 03 TR 8812' },
-      { type: 'bus', dir: 1, frac: 0.56, speed: 13.8, brand: 'GSRTC EXPRESS', route: 'VYARA • SURAT', color: '#c2410c', stripe: '#fef3c7', plate: 'GJ 18 Z 9901' },
+      { type: 'bus', dir: 1, frac: 0.56, speed: 13.8, brand: 'GSRTC EXPRESS', route: 'VYARA • SURAT', color: '#c2410c', stripe: '#fef3c7', plate: 'GJ 18 Z 9901', isCommuterBus: true },
       { type: 'taxi', dir: 1, frac: 0.74, speed: 15.8, color: 0xf8fafc, plate: 'MH 01 TX 3304' },
       { type: 'auto', dir: 1, frac: 0.90, speed: 10.8, plate: 'GJ 05 AU 6120' },
       // Clockwise oncoming lane
       { type: 'truck', dir: -1, frac: 0.04, speed: 11.8, side: '#0f766e', rear: '#7c2d12', plate: 'RJ 14 GC 4520' },
       { type: 'auto', dir: -1, frac: 0.21, speed: 10.2, plate: 'GJ 06 AU 2099' },
-      { type: 'bus', dir: -1, frac: 0.39, speed: 13.5, brand: 'GSRTC VOLVO', route: 'SONGADH • BARDOLI', color: '#991b1b', stripe: '#e2e8f0', plate: 'GJ 18 BT 4402' },
+      { type: 'bus', dir: -1, frac: 0.39, speed: 13.5, brand: 'GSRTC VOLVO', route: 'SONGADH • BARDOLI', color: '#991b1b', stripe: '#e2e8f0', plate: 'GJ 18 BT 4402', isCommuterBus: true },
       { type: 'car', dir: -1, frac: 0.57, speed: 17.0, color: 0x2563eb, plate: 'GJ 26 AQ 8190' },
       { type: 'truck', dir: -1, frac: 0.74, speed: 12.0, side: '#7c2d12', rear: '#1e3a8a', plate: 'GJ 01 TR 5540' },
       { type: 'taxi', dir: -1, frac: 0.89, speed: 15.4, color: 0xfef9c3, plate: 'GJ 01 TX 1122' },
@@ -646,6 +674,8 @@ export class TrafficManager {
       { type: 'auto', dir: 1, frac: 0.15, speed: 8.6, plate: 'GJ 26 CT 1104', customRoute: cityRoute, laneOff: 0 },
       { type: 'car', dir: 1, frac: 0.58, speed: 10.2, color: 0xfbbf24, plate: 'GJ 26 CT 7721', customRoute: cityRoute, laneOff: 0 },
       { type: 'auto', dir: 1, frac: 0.25, speed: 7.4, plate: 'GJ 26 GM 0412', customRoute: gamRoute, laneOff: 0 },
+      // Dedicated GIDC Commuter Bus (Gam -> Nadi Pul -> NH-53 -> GIDC Main Gate!)
+      { type: 'bus', dir: 1, frac: 0.34, speed: 11.2, brand: 'GIDC SHUTTLE', route: 'GAM • VYARA • GIDC', color: '#0369a1', stripe: '#facc15', plate: 'GJ 26 G 2026', customRoute: gidcBusRoute, laneOff: 0, isCommuterBus: true },
     ];
 
     const displayNames = {
@@ -672,6 +702,10 @@ export class TrafficManager {
         ...built,
         type: spec.type,
         plate: spec.plate,
+        isCommuterBus: !!spec.isCommuterBus,
+        doorOpenAmt: 0,
+        busDwellTimer: 0,
+        busStopCooldown: 0,
         displayName: displayNames[spec.type] || 'Vehicle',
         spec: TRAFFIC_VEHICLE_SPECS[spec.type] || TRAFFIC_VEHICLE_SPECS.car,
         mode: 'ai', // 'ai' | 'parked' | 'player'
@@ -866,6 +900,34 @@ export class TrafficManager {
       // Stop AI traffic smoothly behind closed railway level crossing (phatak) gates!
       if (railwaySystem?.isBlockedByPhatak?.(v.x, v.z, fwdXNow, fwdZNow)) {
         targetSpeed = 0;
+      }
+
+      // Live Commuter Bus 6-second Bus Stop dwell & animated front boarding door ("Bus Ma Utre")!
+      if (v.type === 'bus' && v.isCommuterBus) {
+        v.busStopCooldown = Math.max(0, (v.busStopCooldown || 0) - dt);
+        if ((v.busDwellTimer || 0) > 0) {
+          v.busDwellTimer -= dt;
+          targetSpeed = 0;
+          v.speed = 0;
+          if (v.busDwellTimer <= 0) {
+            v.busStopCooldown = 14.0;
+          }
+        } else if (v.busStopCooldown <= 0) {
+          for (let bsIdx = 0; bsIdx < BUS_STOPS.length; bsIdx++) {
+            const bs = BUS_STOPS[bsIdx];
+            if (Math.hypot(v.x - bs.x, v.z - bs.z) < 10.5) {
+              v.busDwellTimer = 6.0;
+              targetSpeed = 0;
+              v.speed = 0;
+              break;
+            }
+          }
+        }
+        const targetDoor = (v.busDwellTimer || 0) > 0.6 && (v.busDwellTimer || 0) < 5.6 ? 0.86 : 0;
+        v.doorOpenAmt = (v.doorOpenAmt || 0) + (targetDoor - (v.doorOpenAmt || 0)) * Math.min(1, dt * 4.2);
+        if (v.busDoor) {
+          v.busDoor.position.z = 2.85 - v.doorOpenAmt;
+        }
       }
 
       // Slow politely near Central Chowk Roundabout & sharp corners!

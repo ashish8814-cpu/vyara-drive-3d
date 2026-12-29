@@ -24,6 +24,7 @@ import {
   METRO_LOOP,
   METRO_TABLE,
   METRO_CLEARANCE,
+  METRO_BRIDGES,
   METRO_STATIONS,
   ROAD_BRIDGE_2,
   sampleClosedSplineAtS,
@@ -56,18 +57,27 @@ function getRailTopY(x, z) {
 }
 
 // Smooth elevated Metro viaduct elevation profile:
-// Clears roads, rivers, bridges, raised 8.85m ROB Flyover & 6.3m rail OHE catenary everywhere!
+// Clears roads, rivers, bridges, raised 9.15m ROB Flyover & 6.3m rail OHE catenary everywhere!
 function buildMetroProfile() {
   const raw = METRO_LOOP.map((p) => {
     const gy = Math.max(0, sampleHeight(p.x, p.z, false));
-    const br2Boost = Math.hypot(p.x - ROAD_BRIDGE_2.x, p.z - ROAD_BRIDGE_2.z) < 28 ? 1.55 : 0;
-    const hwBrBoost = Math.hypot(p.x - 12, p.z - 210) < 35 ? 2.6 : 0;
-    const rBrBoost = Math.hypot(p.x - RAIL_BRIDGE.x, p.z - RAIL_BRIDGE.z) < 26 ? 2.2 : 0;
+    const br2Boost = Math.hypot(p.x - ROAD_BRIDGE_2.x, p.z - ROAD_BRIDGE_2.z) < 28 ? 2.2 : 0;
+    const hwBrBoost = Math.hypot(p.x - 12, p.z - 210) < 35 ? 2.8 : 0;
+    const rBrBoost = Math.hypot(p.x - RAIL_BRIDGE.x, p.z - RAIL_BRIDGE.z) < 26 ? 2.4 : 0;
+    const nhBowBoost = Math.hypot(p.x - 168, p.z + 158) < 28 ? 2.2 : 0;
     const nearRob = (p.x >= ROB_FLYOVER.xStart - 14 && p.x <= ROB_FLYOVER.xEnd + 14 && Math.abs(p.z - ROB_FLYOVER.z) < 22)
       ? ROB_FLYOVER.deckY + 8.85
       : 0;
     const nearRail = getRailDist(p.x, p.z) < 12 ? (getRailTopY(p.x, p.z) + 9.2) : 0;
-    return Math.max(gy + METRO_CLEARANCE, br2Boost + METRO_CLEARANCE, hwBrBoost + METRO_CLEARANCE, rBrBoost + METRO_CLEARANCE, nearRob, nearRail);
+    return Math.max(
+      gy + METRO_CLEARANCE,
+      br2Boost + METRO_CLEARANCE,
+      hwBrBoost + METRO_CLEARANCE,
+      rBrBoost + METRO_CLEARANCE,
+      nhBowBoost + METRO_CLEARANCE,
+      nearRob,
+      nearRail
+    );
   });
   const smooth = raw.slice();
   const n = raw.length;
@@ -85,8 +95,8 @@ function buildMetroProfile() {
   // Hard minimum clearances after smoothing
   for (let i = 0; i < n; i++) {
     const p = METRO_LOOP[i];
-    let minReq = Math.max(0, sampleHeight(p.x, p.z, false)) + 8.85;
-    if (getRailDist(p.x, p.z) < 9.5) minReq = Math.max(minReq, getRailTopY(p.x, p.z) + 8.95);
+    let minReq = Math.max(0, sampleHeight(p.x, p.z, false)) + 9.2;
+    if (getRailDist(p.x, p.z) < 9.5) minReq = Math.max(minReq, getRailTopY(p.x, p.z) + 9.0);
     if (p.x >= ROB_FLYOVER.xFlatStart - 8 && p.x <= ROB_FLYOVER.xFlatEnd + 8 && Math.abs(p.z - ROB_FLYOVER.z) < 16) {
       minReq = Math.max(minReq, ROB_FLYOVER.deckY + 8.85);
     }
@@ -1455,6 +1465,139 @@ export class RailwayAndMetroSystem {
         this.colliders.push({ type: 'circle', x: ps.x, z: ps.z, r: 1.05 });
       }
     });
+
+    // Build all 3 dramatic Metro Bridges ("Pul") along the elevated viaduct!
+    this.buildMetroBridges();
+  }
+
+  buildMetroBridges() {
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.36, metalness: 0.25 });
+    const steelBlue = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35, metalness: 0.62 });
+    const darkSteel = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.72 });
+    const cyanGlow = new THREE.MeshStandardMaterial({
+      color: 0x22d3ee,
+      emissive: 0x06b6d4,
+      emissiveIntensity: 0.35,
+      roughness: 0.25,
+    });
+    this.nightMaterials.push({ mat: cyanGlow, day: 0.22, night: 1.5 });
+    const cableMat = new THREE.LineBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.9 });
+
+    METRO_BRIDGES.forEach((mb) => {
+      const hitIdx = this.metroPoints.reduce((best, p, i) => {
+        const d = Math.hypot(p.x - mb.trackX, p.z - mb.trackZ);
+        return d < best.d ? { d, i } : best;
+      }, { d: Infinity, i: 0 }).i;
+      const deckY = this.metroPoints[hitIdx].y;
+      const gy = Math.max(-1.2, sampleHeight(mb.trackX, mb.trackZ, false));
+      const grp = new THREE.Group();
+      grp.position.set(mb.trackX, 0, mb.trackZ);
+      grp.rotation.y = mb.yaw;
+
+      // Glowing cyan/white edge LED trim strips along every Metro bridge deck!
+      [-3.32, 3.32].forEach((sx) => {
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.28, mb.halfLen * 2), cyanGlow);
+        strip.position.set(sx, deckY + 0.12, 0);
+        grp.add(strip);
+      });
+
+      if (mb.kind === 'cable_stayed') {
+        // 1. Dramatic River Cable-Stayed Metro Pul: Twin white A-frame pylons + diagonal stay cables!
+        const pylonH = 22.5;
+        const stayVerts = [];
+        [-14, 14].forEach((pz) => {
+          const baseY = gy - 0.8;
+          const totalH = (deckY + pylonH) - baseY;
+          [-3.8, 3.8].forEach((lx) => {
+            const leg = new THREE.Mesh(new THREE.BoxGeometry(0.92, totalH + 1.2, 1.05), whiteMat);
+            leg.position.set(lx * 0.62, baseY + totalH * 0.5, pz);
+            leg.rotation.z = Math.sign(lx) * 0.125;
+            grp.add(leg);
+          });
+          // Upper & mid cross-beams completing the A-frame silhouette
+          const crossHi = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.9, 1.0), whiteMat);
+          crossHi.position.set(0, deckY + pylonH - 2.4, pz);
+          const crossMid = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.85, 1.05), whiteMat);
+          crossMid.position.set(0, deckY + 7.2, pz);
+          const crownGlow = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.35, 0.95), cyanGlow);
+          crownGlow.position.set(0, deckY + pylonH + 0.1, pz);
+          grp.add(crossHi, crossMid, crownGlow);
+
+          // Diagonal stay cables radiating symmetrically along both sides of the bridge deck (1 LineSegments!)
+          [-3.2, 3.2].forEach((sideX) => {
+            for (let k = 1; k <= 5; k++) {
+              const anchorZ = pz + (pz < 0 ? 1 : -1) * (k * 2.55);
+              const outerZ = pz + (pz < 0 ? -1 : 1) * (k * 2.25);
+              const topY = deckY + pylonH - 1.2 - k * 1.1;
+              stayVerts.push(sideX * 0.48, topY, pz, sideX, deckY + 0.35, anchorZ);
+              stayVerts.push(sideX * 0.48, topY, pz, sideX, deckY + 0.35, outerZ);
+            }
+          });
+        });
+        const stayGeo = new THREE.BufferGeometry();
+        stayGeo.setAttribute('position', new THREE.Float32BufferAttribute(stayVerts, 3));
+        grp.add(new THREE.LineSegments(stayGeo, cableMat));
+      } else if (mb.kind === 'bowstring') {
+        // 2. NH-53 Steel Bowstring Arch Metro Pul soaring cleanly above NH-53 & rail OHE!
+        const archH = 10.2;
+        const span = mb.halfLen * 1.9;
+        const segs = 12;
+        const hangerVerts = [];
+        [-3.45, 3.45].forEach((sx) => {
+          for (let i = 0; i < segs; i++) {
+            const u0 = (i / segs) * 2 - 1;
+            const u1 = ((i + 1) / segs) * 2 - 1;
+            const z0 = u0 * span * 0.5;
+            const z1 = u1 * span * 0.5;
+            const y0 = deckY + archH * (1 - u0 * u0);
+            const y1 = deckY + archH * (1 - u1 * u1);
+            const len = Math.hypot(z1 - z0, y1 - y0);
+            const rib = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.72, len + 0.12), steelBlue);
+            rib.position.set(sx, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
+            rib.rotation.x = -Math.atan2(y1 - y0, z1 - z0);
+            grp.add(rib);
+            if (i > 0) {
+              hangerVerts.push(sx, deckY + 0.2, z0, sx, y0, z0);
+            }
+          }
+          // Heavy side steel girder chord
+          const girder = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.35, span + 1.4), darkSteel);
+          girder.position.set(sx, deckY - 0.18, 0);
+          grp.add(girder);
+        });
+        // Cross wind-bracing tying both steel arches overhead
+        [-10, -4, 4, 10].forEach((bz) => {
+          const u = bz / (span * 0.5);
+          const ay = deckY + archH * (1 - u * u);
+          const br = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.36, 0.42), steelBlue);
+          br.position.set(0, ay, bz);
+          grp.add(br);
+        });
+        const hGeo = new THREE.BufferGeometry();
+        hGeo.setAttribute('position', new THREE.Float32BufferAttribute(hangerVerts, 3));
+        grp.add(new THREE.LineSegments(hGeo, cableMat));
+      } else {
+        // 3. GIDC Industrial Approach Metro Pul (blue-steel box girder + industrial portal frames!)
+        const span = mb.halfLen * 1.9;
+        [-3.42, 3.42].forEach((sx) => {
+          const truss = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.8, span), steelBlue);
+          truss.position.set(sx, deckY - 0.05, 0);
+          grp.add(truss);
+        });
+        [-13, 0, 13].forEach((pz) => {
+          const pColL = new THREE.Mesh(new THREE.BoxGeometry(0.46, 5.4, 0.46), steelBlue);
+          pColL.position.set(-3.55, deckY + 2.6, pz);
+          const pColR = pColL.clone();
+          pColR.position.x = 3.55;
+          const beam = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.52, 0.46), darkSteel);
+          beam.position.set(0, deckY + 5.2, pz);
+          grp.add(pColL, pColR, beam);
+        });
+      }
+
+      this.scene.add(grp);
+    });
+    this.metroBridgeCount = METRO_BRIDGES.length;
   }
 
   buildMetroStations() {

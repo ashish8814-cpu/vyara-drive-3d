@@ -10,7 +10,9 @@ import {
   RAILWAY_STATIONS,
   DOUBLE_TRACK_SECTION,
   PHATAKS,
+  GIDC_CONFIG,
   METRO_LOOP,
+  METRO_BRIDGES,
   METRO_STATIONS,
   BUS_STOPS,
   CHOWK_ROUNDABOUT,
@@ -358,6 +360,37 @@ export class HudManager {
     ctx.stroke();
     ctx.restore();
 
+    // Vyara GIDC Industrial Area shaded yard footprint
+    const gNW = toMap(GIDC_CONFIG.minX, GIDC_CONFIG.minZ);
+    const gSE = toMap(GIDC_CONFIG.maxX, GIDC_CONFIG.maxZ);
+    ctx.save();
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.34)';
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
+    ctx.lineWidth = 1.4 * scale;
+    ctx.fillRect(gNW.mx, gNW.my, gSE.mx - gNW.mx, gSE.my - gNW.my);
+    ctx.strokeRect(gNW.mx, gNW.my, gSE.mx - gNW.mx, gSE.my - gNW.my);
+    if (showLabels) {
+      ctx.font = 'bold 10px system-ui, sans-serif';
+      ctx.fillStyle = '#fde047';
+      ctx.textAlign = 'center';
+      ctx.fillText('GIDC', (gNW.mx + gSE.mx) * 0.5, (gNW.my + gSE.my) * 0.5);
+    }
+    ctx.restore();
+
+    // 3 Iconic Metro Bridges ("Pul") highlighted in distinct cyan-outlined span style!
+    METRO_BRIDGES.forEach((mb) => {
+      const a = toMap(mb.x0, mb.z0);
+      const b = toMap(mb.x1, mb.z1);
+      ctx.save();
+      ctx.strokeStyle = '#082f49';
+      ctx.lineWidth = 4.6 * scale;
+      ctx.beginPath(); ctx.moveTo(a.mx, a.my); ctx.lineTo(b.mx, b.my); ctx.stroke();
+      ctx.strokeStyle = '#67e8f9';
+      ctx.lineWidth = 2.6 * scale;
+      ctx.beginPath(); ctx.moveTo(a.mx, a.my); ctx.lineTo(b.mx, b.my); ctx.stroke();
+      ctx.restore();
+    });
+
     // Tadkuva Statue Circle roundabout ring
     const scPt = toMap(WORLD_CONFIG.landmarks.statueCircle.x, WORLD_CONFIG.landmarks.statueCircle.z);
     ctx.strokeStyle = 'rgba(251, 191, 36, 0.9)';
@@ -597,6 +630,17 @@ export class HudManager {
     document.getElementById('btn-watch-train')?.addEventListener('click', () => {
       this.closeMenuDrawer();
       this.callbacks.onWatchElectricTrain?.();
+    });
+    document.getElementById('btn-go-gidc')?.addEventListener('click', () => {
+      this.closeMenuDrawer();
+      this.callbacks.onGoGidc?.();
+    });
+    document.getElementById('btn-watch-metro-bridge')?.addEventListener('click', () => {
+      this.closeMenuDrawer();
+      this.callbacks.onWatchMetroBridge?.();
+    });
+    document.getElementById('btn-worker-labels')?.addEventListener('click', () => {
+      this.callbacks.onToggleWorkerLabels?.();
     });
     document.getElementById('btn-garage-exit')?.addEventListener('click', () => this.callbacks.onCloseGarage?.());
     this.garageActionBtn?.addEventListener('click', () => {
@@ -1009,16 +1053,26 @@ export class HudManager {
       ctx.stroke();
     }
 
-    // Moving highway traffic dots
+    // Moving highway & city traffic dots (distinct bright blue-orange blips for active commuter Buses!)
     if (traffic && traffic.vehicles) {
-      ctx.fillStyle = '#fde047';
       for (let i = 0; i < traffic.vehicles.length; i++) {
         const tv = traffic.vehicles[i];
         const pt = toRadar(tv.x, tv.z);
         if (Math.hypot(pt.rx - half, pt.ry - half) > half) continue;
-        ctx.beginPath();
-        ctx.arc(pt.rx, pt.ry, 2.4, 0, Math.PI * 2);
-        ctx.fill();
+        if (tv.type === 'bus') {
+          ctx.fillStyle = tv.isCommuterBus ? '#38bdf8' : '#fb923c';
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(pt.rx, pt.ry, 4.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath();
+          ctx.arc(pt.rx, pt.ry, 2.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
 
@@ -1276,15 +1330,25 @@ export class HudManager {
       ctx.fillText('M', m.mx, m.my + 0.5);
     });
 
-    // Moving NH-53 traffic dots
+    // Moving NH-53 & City traffic dots (distinct bright blue blips for active commuter Buses!)
     if (traffic && traffic.vehicles) {
-      ctx.fillStyle = '#fde047';
       for (let i = 0; i < traffic.vehicles.length; i++) {
         const tv = traffic.vehicles[i];
         const tm = toMap(tv.x, tv.z);
-        ctx.beginPath();
-        ctx.arc(tm.mx, tm.my, 1.9 * scale, 0, Math.PI * 2);
-        ctx.fill();
+        if (tv.type === 'bus') {
+          ctx.fillStyle = tv.isCommuterBus ? '#38bdf8' : '#fb923c';
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(tm.mx, tm.my, 2.8 * scale, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath();
+          ctx.arc(tm.mx, tm.my, 1.9 * scale, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
 

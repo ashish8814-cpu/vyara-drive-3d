@@ -34,6 +34,8 @@ import { buildSeaBeachCoast } from './beach.js';
 import { buildCustomGarageBay } from './garage.js';
 import { buildCityExpansion } from './cityExpansion.js';
 import { RailwayAndMetroSystem } from './railwayAndMetro.js';
+import { buildGidcIndustrialArea } from './gidc.js';
+import { buildHomeAndWorkRegistry } from './homeRegistry.js';
 
 function createSkyCloudTexture() {
   const c = document.createElement('canvas');
@@ -366,6 +368,8 @@ export class MiniIndiaWorld {
     this.riverTex = extra.riverTex || null;
     buildVyaraLandmarks(this.scene, this.nightMaterials, this.nightLights, this.npcs);
     this.cityExpansion = buildCityExpansion(this.scene, this.nightMaterials, this.colliders);
+    this.gidc = buildGidcIndustrialArea(this.scene, this.nightMaterials, this.nightLights, this.colliders);
+    this.registry = buildHomeAndWorkRegistry(this.scene, this.nightMaterials, this.gidc.workStations);
     this.railwaySystem = new RailwayAndMetroSystem(this.scene, this.nightMaterials, this.nightLights, this.colliders);
     this.npcCrowd = new NpcCrowdManager(this.scene);
     this.beacon = createWaypointBeacon(this.scene);
@@ -376,10 +380,11 @@ export class MiniIndiaWorld {
     // Quick debug summary confirming live transit, bridges & road network loaded cleanly
     const metroLen = Math.round(this.railwaySystem?.metroCurveLen || 0);
     const metroSpd = Number(this.railwaySystem?.metroState?.speed || 0).toFixed(1);
-    const bridgeCount = 6; // NH-53 Nadi Pull, South Pull, Nadi Pul Gam, ROB Flyover, Chhotu Pul, Steel Truss Rail Bridge
-    const roadCount = this.highwayLoop?.length ? 19 : 0;
+    const metroBridges = this.railwaySystem?.metroBridgeCount || 3;
+    const bridgeCount = 6 + metroBridges;
+    const roadCount = this.highwayLoop?.length ? 21 : 0;
     console.info(
-      `[Vyara Transit Debug] Metro track: ${metroLen}m | Active Metro speed: ${metroSpd} m/s (${(metroSpd * 3.6).toFixed(0)} km/h) | Bridges: ${bridgeCount} | Road corridors: ${roadCount}`
+      `[Vyara Transit Debug] Metro track: ${metroLen}m | Active Metro speed: ${metroSpd} m/s (${(metroSpd * 3.6).toFixed(0)} km/h) | Bridges: ${bridgeCount} (${metroBridges} Metro Pul) | GIDC Units: ${this.gidc.unitCount} | Homes: ${this.registry.homes.length} | Road corridors: ${roadCount}`
     );
   }
 
@@ -1785,6 +1790,11 @@ export class MiniIndiaWorld {
     // Animate Vyara Custom Garage cyan marker ring, beacon & soft interior bay light
     if (this.customGarage) {
       this.customGarage.update(nowMs * 0.001, this.nightFactor, inGarage);
+    }
+
+    // Animate Vyara GIDC Industrial Area overhead gantry crane, chimney smoke & welding sparks
+    if (this.gidc) {
+      this.gidc.update(dt, carPos, nowMs * 0.001);
     }
 
     // Update 29 realistic Avaturn GLB NPCs across Gam, Vyara Market/City, Sea Beach & Hill Station

@@ -51,10 +51,23 @@ export const WORLD_CONFIG = {
       exitZ: -90,
       exitYaw: Math.PI, // Clean exit into northbound left lane of NH-53
     },
+    gidc: {
+      x: 294,
+      z: -48,
+      y: 0.62,
+      gateX: 238,
+      gateZ: -48,
+      busStopX: 229,
+      busStopZ: -40,
+      metroX: 244,
+      metroZ: -68,
+    },
   },
 };
 
 export const MAP_DESTINATIONS = [
+  { id: 'gidc', name: 'Vyara GIDC Industrial Area', tag: 'GIDC', x: 238, z: -48, color: '#f59e0b', icon: 'I' },
+  { id: 'metroBridge', name: 'River Cable-Stayed Metro Pul', tag: 'Metro Pul', x: 24, z: 176, color: '#06b6d4', icon: 'M' },
   { id: 'customGarage', name: 'Vyara Custom Garage', tag: 'Garage', x: 150, z: -90, color: '#06b6d4', icon: 'G' },
   { id: 'beach', name: 'Sea Beach Coast', tag: 'Beach', x: 0, z: -294, color: '#0ea5e9' },
   { id: 'gamHome', name: 'Village Home (Gam)', tag: 'Home', x: 242, z: 214, color: '#22c55e' },

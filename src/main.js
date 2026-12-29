@@ -55,7 +55,15 @@ class BharatDriveGame {
     this.world = new MiniIndiaWorld(this.scene);
     this.traffic = new TrafficManager(this.scene, this.world.highwayLoop);
     this.traffic.citySignals = this.world.cityExpansion?.signals || [];
-    this.livingHumans = new LivingHumansManager(this.scene, this.traffic, this.world.nightMaterials);
+    this.livingHumans = new LivingHumansManager(this.scene, this.traffic, this.world.nightMaterials, this.world.registry, {
+      gidcUnitCount: this.world.gidc?.unitCount || 5,
+      metroBridgeCount: this.world.railwaySystem?.metroBridgeCount || 3,
+      onShiftDropBonus: (amount, reason) => {
+        this.missions?.addCash?.(amount);
+        this.sound?.playCheckpointChime?.(2);
+        this.hud?.showBanner(`+₹ ${amount} SHIFT DROP!`, reason || 'Workers delivered to GIDC!', 'is-mission-pass', 2600);
+      },
+    });
     this.police = new PoliceSystem(this.scene);
     this.police.setEventCallback((evt) => {
       if (evt.type === 'wanted') {
@@ -150,6 +158,9 @@ class BharatDriveGame {
       onRestAtHome: () => this.restAtHome(),
       onOpenGarage: (teleport) => this.openGarage(teleport),
       onWatchElectricTrain: () => this.watchElectricTrain(),
+      onGoGidc: () => this.goToGidc(),
+      onWatchMetroBridge: () => this.watchMetroBridge(),
+      onToggleWorkerLabels: () => this.toggleWorkerLabels(),
       onCloseGarage: () => this.closeGarage(),
       onGarageSelectCategory: () => this.restoreGaragePreview(),
       onGaragePreview: (cat, itemId) => this.previewGarageItem(cat, itemId),
@@ -1011,6 +1022,8 @@ class BharatDriveGame {
     // Safe drivable arrival points facing straight into each landmark!
     const safeSpots = {
       customGarage: { x: 162, z: -90, yaw: -Math.PI * 0.5 }, // Facing straight into open Vyara Custom Garage bay!
+      gidc: { x: 218, z: -30, yaw: Math.PI * 0.25 },         // Facing GIDC Main Gate, Bus Stop & Metro Station!
+      metroBridge: { x: 52, z: 184, yaw: -Math.PI * 0.65 },  // Scenic view of River Cable-Stayed Metro Pul!
       beach: { x: -10, z: -295, yaw: Math.PI - 0.58 },     // Diagonal coastal vista showing shacks, palms, sand & waves!
       gamHome: { x: 235, z: 206, yaw: 0.45 },             // Safe House courtyard facing cozy Kacha Ghar & door!
       city: { x: -24, z: 118, yaw: Math.PI * 0.5 },       // Sai Mall & Tower Rd facing all 8 Vyara shops
@@ -1090,6 +1103,28 @@ class BharatDriveGame {
     this.hud.setCameraLabel(CAMERA_MODES[this.cameraModeIdx]);
     this.snapCamera();
     this.hud.showBanner('LIVE ELECTRIC TRAIN', msgSub, 'is-escaped', 2800);
+  }
+
+  goToGidc() {
+    this.clearWaterDamageState();
+    if (this.inGarage) this.closeGarage();
+    this.teleportTo({ id: 'gidc', x: 238, z: -48 });
+    this.hud.showBanner('VYARA GIDC INDUSTRIAL', 'Units 1–5 • Bus Stop & Metro Gate', 'is-escaped', 2800);
+  }
+
+  watchMetroBridge() {
+    this.clearWaterDamageState();
+    if (this.inGarage) this.closeGarage();
+    this.teleportTo({ id: 'metroBridge', x: 24, z: 176 });
+    this.hud.showBanner('RIVER CABLE-STAYED PUL', 'Elevated Metro Bridge Viewpoint', 'is-escaped', 2800);
+  }
+
+  toggleWorkerLabels() {
+    if (!this.livingHumans) return;
+    const next = this.livingHumans.setWorkerLabelsEnabled(!this.livingHumans.labelsEnabled);
+    const lbl = document.getElementById('btn-worker-labels-text');
+    if (lbl) lbl.textContent = `Worker Labels: ${next ? 'ON' : 'OFF'}`;
+    this.hud.showBanner(next ? 'WORKER LABELS: ON' : 'WORKER LABELS: OFF', next ? 'Showing up to 4 nearest NPCs (22m)' : 'Worker pills hidden', next ? 'is-escaped' : '', 1800);
   }
 
   snapCamera() {
@@ -1476,7 +1511,7 @@ class BharatDriveGame {
     const focusPos = this.player.active ? this.player : this.physics;
     this.missions?.update(dt, focusPos, this.player.active ? 0 : this.physics.speed, this.player.active);
     this.world.update(dt, focusPos, !this.player.active, this.inGarage, this.sound);
-    this.livingHumans?.update(dt, focusPos, this.physics, this.world.railwaySystem);
+    this.livingHumans?.update(dt, focusPos, this.physics, this.world.railwaySystem, this.camera);
     this.envManager?.updateLighting(this.world.nightFactor, this.world.rainFactor);
     if (this.world?.fog?.color) {
       this.renderer.setClearColor(this.world.fog.color, 1);

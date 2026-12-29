@@ -1937,3 +1937,29 @@ body.in-garage .oxygen-hud {
   border-color: rgba(254, 202, 202, 0.5) !important;
   touch-action: manipulation;
 }
+
+/* Pooled DOM Worker Info Pills (toggleable via Menu -> Worker Labels ON/OFF, max 4 nearest within 22m) */
+.worker-labels-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 12;
+  overflow: hidden;
+}
+.worker-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.84);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #f8fafc;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.42);
+  will-change: transform;
+}
+

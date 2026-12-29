@@ -494,7 +494,60 @@ export const TOWN_ROADS = [
       { x: 196, z: 226 }, // Peaceful Gam Railway Halt!
     ],
   },
+  // --- Vyara GIDC Industrial Area Wide 2-Lane Approach Road + Internal Truck Turning Loop ---
+  {
+    id: 'gidc_approach_road',
+    name: 'GIDC Industrial Approach Road',
+    kind: 'city',
+    halfWidth: 4.8,
+    ctrl: [
+      { x: 180, z: 12 },   // Clean exit off NH-53 East (40m south of Toll Plaza!)
+      { x: 206, z: -10 },
+      { x: 224, z: -34 },  // Passes cleanly under GIDC Approach Metro Pul!
+      { x: 238, z: -48 },  // GIDC Main Gate & Security Cabin!
+      { x: 266, z: -48 },
+    ],
+  },
+  {
+    id: 'gidc_internal_loop',
+    name: 'GIDC Factory Turning Loop',
+    kind: 'city',
+    halfWidth: 4.4,
+    ctrl: [
+      { x: 258, z: -48 },
+      { x: 258, z: -76 },
+      { x: 294, z: -80 },
+      { x: 326, z: -76 },
+      { x: 328, z: -48 },
+      { x: 326, z: -18 },
+      { x: 294, z: -16 },
+      { x: 258, z: -20 },
+      { x: 258, z: -48 },
+    ],
+  },
 ];
+
+export const GIDC_CONFIG = {
+  centerX: 294,
+  centerZ: -48,
+  y: 0.62,
+  minX: 238,
+  maxX: 348,
+  minZ: -102,
+  maxZ: 6,
+  gateX: 238,
+  gateZ: -48,
+  securityX: 241.5,
+  securityZ: -40.5,
+  busStop: { x: 227.5, z: -39.5 },
+  units: [
+    { id: 'gidc_textile', name: 'Unit 1: Textile Mill', short: 'Textile Mill', code: 'UNIT 01', x: 274, z: -94, rotY: 0, w: 22, d: 14, h: 8.4, accent: '#0284c7', wall: '#cbd5e1', hasChimney: true, workMode: 'inspect' },
+    { id: 'gidc_packaging', name: 'Unit 2: Packaging Plant', short: 'Packaging Plant', code: 'UNIT 02', x: 312, z: -94, rotY: 0, w: 22, d: 14, h: 7.8, accent: '#f59e0b', wall: '#e2e8f0', hasChimney: false, workMode: 'carry' },
+    { id: 'gidc_steel', name: 'Unit 3: Steel & Fabrication', short: 'Steel Works', code: 'UNIT 03', x: 338, z: -48, rotY: -Math.PI * 0.5, w: 26, d: 14, h: 9.2, accent: '#ef4444', wall: '#94a3b8', hasChimney: true, workMode: 'weld', hasSparks: true },
+    { id: 'gidc_dairy', name: 'Unit 4: Dairy & Agro Plant', short: 'Dairy Plant', code: 'UNIT 04', x: 274, z: -2, rotY: Math.PI, w: 22, d: 14, h: 7.6, accent: '#10b981', wall: '#f1f5f9', hasChimney: false, workMode: 'inspect' },
+    { id: 'gidc_auto', name: 'Unit 5: Auto Assembly Workshop', short: 'Auto Workshop', code: 'UNIT 05', x: 312, z: -2, rotY: Math.PI, w: 22, d: 14, h: 8.0, accent: '#6366f1', wall: '#cbd5e1', hasChimney: false, workMode: 'weld', hasSparks: true },
+  ],
+};
 
 export const SMOOTH_TOWN_ROADS = TOWN_ROADS.map((r) => ({
   ...r,
@@ -600,14 +653,16 @@ PHATAKS.forEach((ph) => {
 });
 
 // ============================================================================
-// 4. ELEVATED METRO LOOP (Visible right over NH-53 Spawn, Vyara City & Village Edge!)
+// 4. ELEVATED METRO LOOP — 3 ICONIC METRO BRIDGES ("PUL") & 4 ELEVATED STATIONS
 // ============================================================================
 const METRO_CTRL = [
   { x: 204, z: 26 },
-  { x: 208, z: -28 },    // 2. NH-53 Plaza Metro (right beside Toll Plaza & visible from spawn!)
-  { x: 196, z: -108 },
-  { x: 158, z: -162 },
-  { x: 92, z: -138 },    // 1. Vyara Market Metro (close to Surti/DNC Market!)
+  { x: 208, z: -12 },    // 1. NH-53 Plaza Metro (visible right from spawn!)
+  { x: 226, z: -34 },    // Metro Pul #3: GIDC Industrial Approach Metro Pul (over GIDC entrance road!)
+  { x: 244, z: -68 },    // 4. GIDC Industrial Metro Station (stairs right outside GIDC Main Gate!)
+  { x: 226, z: -130 },
+  { x: 168, z: -158 },   // Metro Pul #2: NH-53 Steel Bowstring / Girder Metro Pul (high above NH-53 & rail OHE!)
+  { x: 102, z: -144 },   // 2. Vyara Market Metro
   { x: 18, z: -124 },
   { x: -58, z: -122 },
   { x: -136, z: -136 },  // 3. Coastal / Hill View Metro
@@ -615,19 +670,26 @@ const METRO_CTRL = [
   { x: -156, z: 36 },
   { x: -124, z: 124 },
   { x: -56, z: 152 },
-  { x: 24, z: 176 },     // Elevated Metro Viaduct Span over Nadi River & Road Bridge #2!
+  { x: 24, z: 176 },     // Metro Pul #1: River Cable-Stayed Metro Pul (twin A-frame pylons + stay cables!)
   { x: 102, z: 178 },
-  { x: 164, z: 146 },    // Sweeps right toward Village–City River Bridge edge!
+  { x: 164, z: 146 },
   { x: 218, z: 96 },
 ];
 
 export const METRO_LOOP = buildClosedCatmullRom(METRO_CTRL, 10);
 export const METRO_TABLE = buildArcLengthTable(METRO_LOOP, true);
-export const METRO_CLEARANCE = 9.6; // Always >= 9.6m above ground & bridges!
+export const METRO_CLEARANCE = 10.2; // Always >= 10.2m above ground roads & bridges!
+
+export const METRO_BRIDGES = [
+  { id: 'river_cable_pul', name: 'River Cable-Stayed Metro Pul', kind: 'cable_stayed', x: 24, z: 176, halfLen: 26 },
+  { id: 'nh53_bowstring_pul', name: 'NH-53 Steel Bowstring Metro Pul', kind: 'bowstring', x: 168, z: -158, halfLen: 22 },
+  { id: 'gidc_approach_pul', name: 'GIDC Approach Metro Pul', kind: 'gidc_girder', x: 226, z: -34, halfLen: 18 },
+];
 
 export const METRO_STATIONS = [
-  { id: 'plaza_metro', name: 'NH-53 Plaza Metro', short: 'NH-53 Plaza', tag: 'M:NH-53', x: 208, z: -28, side: 1, dwellSec: 7 },
-  { id: 'market_metro', name: 'Vyara Market Metro', short: 'Market Metro', tag: 'M:Market', x: 92, z: -138, side: 1, dwellSec: 7 },
+  { id: 'plaza_metro', name: 'NH-53 Plaza Metro', short: 'NH-53 Plaza', tag: 'M:NH-53', x: 208, z: -12, side: 1, dwellSec: 7 },
+  { id: 'gidc_metro', name: 'GIDC Industrial Metro', short: 'GIDC Metro', tag: 'M:GIDC', x: 244, z: -68, side: -1, dwellSec: 7 },
+  { id: 'market_metro', name: 'Vyara Market Metro', short: 'Market Metro', tag: 'M:Market', x: 102, z: -144, side: 1, dwellSec: 7 },
   { id: 'hill_metro', name: 'Coastal / Hill View Metro', short: 'Hill View Metro', tag: 'M:Hill', x: -136, z: -136, side: 1, dwellSec: 7 },
 ];
 
@@ -639,11 +701,25 @@ METRO_STATIONS.forEach((ms) => {
   ms.trackX = samp.x; ms.trackZ = samp.z;
 });
 
+METRO_BRIDGES.forEach((mb) => {
+  const hit = findClosestSplineS(METRO_LOOP, METRO_TABLE.cum, METRO_TABLE.total, mb.x, mb.z);
+  const samp = sampleClosedSplineAtS(METRO_LOOP, METRO_TABLE.cum, METRO_TABLE.total, hit.s);
+  mb.s = hit.s;
+  mb.trackX = samp.x;
+  mb.trackZ = samp.z;
+  mb.yaw = samp.yaw;
+  mb.x0 = samp.x - samp.tx * mb.halfLen;
+  mb.z0 = samp.z - samp.tz * mb.halfLen;
+  mb.x1 = samp.x + samp.tx * mb.halfLen;
+  mb.z1 = samp.z + samp.tz * mb.halfLen;
+});
+
 // ============================================================================
-// 5. 5 COVERED ROADSIDE BUS STOPS
+// 5. 6 COVERED ROADSIDE BUS STOPS (incl. GIDC Main Gate Bus Stop!)
 // ============================================================================
 export const BUS_STOPS = [
   { id: 'bs_nh53', name: 'NH-53 Highway Stop', x: 168.5, z: 58, roadX: 175.1, roadZ: 58, rotY: Math.PI * 0.5, dir: 1 },
+  { id: 'bs_gidc', name: 'GIDC Main Gate Bus Stop', x: 227.5, z: -39.5, roadX: 224.0, roadZ: -34.0, rotY: -Math.PI * 0.25, dir: 0, isGidc: true },
   { id: 'bs_market', name: 'Market / North Stop', x: 18, z: -198.5, roadX: 18, roadZ: -205.1, rotY: 0, dir: 1 },
   { id: 'bs_west', name: 'West Station Stop', x: -168.5, z: -2, roadX: -175.1, roadZ: -2, rotY: -Math.PI * 0.5, dir: 1 },
   { id: 'bs_city', name: 'Vyara Bus Stand Sq.', x: 38, z: 126.5, roadX: 38, roadZ: 121.0, rotY: Math.PI, dir: 0 },

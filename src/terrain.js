@@ -384,6 +384,29 @@ export function sampleSurface(x, z, includeRamps = true) {
   if (gam) {
     flattenPad(gam.x, gam.z, 34, gam.y, 'dirt', 18);
   }
+  // Vyara GIDC Industrial Area flat paved terrace (x=236..350, z=-106..+10 -> 114m x 116m!)
+  const gidc = WORLD_CONFIG.landmarks.gidc;
+  if (gidc) {
+    const dx = Math.max(0, Math.abs(x - gidc.x) - 56);
+    const dz = Math.max(0, Math.abs(z - gidc.z) - 56);
+    const boxD = Math.hypot(dx, dz);
+    if (boxD < 26) {
+      const b = 1 - smoothstep(0, 26, boxD);
+      h = h * (1 - b) + gidc.y * b;
+      if (boxD < 3) surface = 'dirt';
+    }
+    // Smooth approach corridor linking NH-53 East (180,12) -> GIDC Gate (238,-48)
+    const ax = 180, az = 12, bx = 238, bz = -48;
+    const abx = bx - ax, abz = bz - az;
+    const l2 = abx * abx + abz * abz;
+    const t = Math.max(0, Math.min(1, ((x - ax) * abx + (z - az) * abz) / l2));
+    const cd = Math.hypot(x - (ax + abx * t), z - (az + abz * t));
+    if (cd < 16) {
+      const rb = 1 - smoothstep(5.5, 16, cd);
+      h = h * (1 - rb) + 0.62 * rb;
+      if (cd < 5.4 && hw.dist > halfWidth + 0.8) surface = 'asphalt';
+    }
+  }
 
   // Wide golden Sea Beach sloping gently from coastal boulevard (Z=-280, y=0.52m) down into the ocean floor (Z<-342, y=-1.9m)
   const inBeachX = Math.abs(x) < 175;
