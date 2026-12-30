@@ -256,6 +256,14 @@ export const OUTER_RING_POINTS = [
 ];
 export const SMOOTH_OUTER_RING = buildSmoothPolyline(OUTER_RING_POINTS, 7);
 
+// Airport Approach Road branching straight South off Grand Outer Ring (12, 350 -> 12, 400)
+export const AIRPORT_ROAD_POINTS = [
+  { x: 12, z: 348 },
+  { x: 12, z: 374 },
+  { x: 12, z: 396 },
+];
+export const SMOOTH_AIRPORT_ROAD = buildSmoothPolyline(AIRPORT_ROAD_POINTS, 4);
+
 // Winding Indian River (Nadi) flowing between Peaceful Gam & Vyara City underneath Nadi Pul Gam (198,168), Rail Bridge (54,168), & NH-53 Pull (12,210)!
 export const RIVER_POINTS = [
   { x: 232, z: 138 },
@@ -306,16 +314,15 @@ function getNaturalGroundHeight(x, z) {
     h = h * (1 - cBlend) + (-0.95) * cBlend;
   }
 
-  // Expanded Western Ghats mountain ring pushed outward for a 2.4x larger playable valley!
-  const edgeDist = Math.max(Math.abs(x) - 435, Math.abs(z) - 415, 0);
+  // Expanded Western Ghats mountain ring (1840x1840 world) with huge open Arabian Sea bay!
+  const edgeDist = Math.max(Math.abs(x) - 565, z - 510, -z - 620, 0);
   if (edgeDist > 0) {
-    const hillWave = 0.62 + 0.38 * valueNoise(x * 0.0068 + 3.1, z * 0.0068 - 2.4);
-    const ridge = smoothstep(0, 240, edgeDist) * (58 + 52 * hillWave) * (0.65 + 0.55 * n);
-    // Keep wide crescent bay open to the Arabian Sea along the North coast
+    const hillWave = 0.62 + 0.38 * valueNoise(x * 0.0064 + 3.1, z * 0.0064 - 2.4);
+    const ridge = smoothstep(0, 260, edgeDist) * (62 + 54 * hillWave) * (0.65 + 0.55 * n);
     let bayOpen = 0;
     if (z < -235) {
       const zOpen = smoothstep(-235, -268, z);
-      const xMask = 1 - smoothstep(145, 235, Math.abs(x));
+      const xMask = 1 - smoothstep(320, 440, Math.abs(x));
       bayOpen = zOpen * xMask;
     }
     h += ridge * (1 - bayOpen);
@@ -337,6 +344,7 @@ export function sampleSurface(x, z, includeRamps = true) {
   const beachBlvd = samplePolyline(SMOOTH_BEACH_BLVD, x, z);
   const gardenRoad = samplePolyline(SMOOTH_GARDEN_ROAD, x, z);
   const outerRing = samplePolyline(SMOOTH_OUTER_RING, x, z);
+  const airportRoad = samplePolyline(SMOOTH_AIRPORT_ROAD, x, z);
   const beachRoadDist = Math.min(beachConn.dist, beachBlvd.dist);
   const dirtDist = Math.min(dirtMain.dist, dirtSpur.dist, gamRoad.dist);
   const ghat = samplePolyline(SMOOTH_GHAT_ROAD, x, z);
@@ -441,9 +449,9 @@ export function sampleSurface(x, z, includeRamps = true) {
   }
 
   // Wide golden Sea Beach sloping gently from coastal boulevard (Z=-280, y=0.52m) down into the ocean floor (Z<-342, y=-1.9m)
-  const inBeachX = Math.abs(x) < 175;
+  const inBeachX = Math.abs(x) < 310;
   if (inBeachX && z < -258) {
-    const xFade = 1 - smoothstep(138, 175, Math.abs(x));
+    const xFade = 1 - smoothstep(255, 310, Math.abs(x));
     const zFade = smoothstep(-258, -280, z);
     const bBlend = xFade * zFade;
     let targetY = 0.52;
@@ -612,7 +620,31 @@ export function sampleSurface(x, z, includeRamps = true) {
     if (fgPadDist < 42) surface = 'grass';
   }
 
-  // Combine highway, town roads, Chowk, rail track, Saputara Ghat, peaceful Gam, Sea Beach, Garden & Outer Ring distances so props never spawn on lanes/tracks!
+  // Flat Vyara Regional Airport plateau (Runway X:-158..+182, Z:436..460 + Apron/Terminal Z:374..436)
+  const ap = WORLD_CONFIG.landmarks.airport;
+  let apExclude = 999;
+  const apRoadDist = airportRoad.dist;
+  if (apRoadDist < 12.5) {
+    const arBlend = 1 - smoothstep(5.8, 12.5, apRoadDist);
+    h = h * (1 - arBlend) + 0.65 * arBlend;
+    if (apRoadDist <= 5.8) surface = "asphalt";
+  }
+  if (ap) {
+    const dxAp = Math.max(0, Math.abs(x - ap.x) - 186);
+    const dzAp = Math.max(0, Math.abs(z - 426) - 48);
+    apExclude = Math.hypot(dxAp, dzAp);
+    if (apExclude < 24) {
+      const aBlend = 1 - smoothstep(0, 24, apExclude);
+      h = h * (1 - aBlend) + ap.runwayY * aBlend;
+      if (apExclude < 1.5 && Math.abs(z - ap.z) < 13 && Math.abs(x - ap.x) < 172) {
+        surface = "asphalt";
+      } else if (apExclude < 2.0) {
+        surface = "grass";
+      }
+    }
+  }
+
+  // Combine highway, town roads, Chowk, rail track, Saputara Ghat, peaceful Gam, Sea Beach, Garden, Airport & Outer Ring distances!
   const railDist = getRailDist(x, z);
   const fgExclude = Math.max(0, fgPadDist - 40);
   return {
@@ -628,6 +660,8 @@ export function sampleSurface(x, z, includeRamps = true) {
       grBlendDist + 3.2,
       orDist + 2.4,
       fgExclude,
+      apExclude,
+      apRoadDist + 2.4,
       townRoadDist + (9.0 - townHalfW),
       Math.max(0, cwDist - cw.outerRadius + 4.0),
       railDist + 4.2
@@ -638,6 +672,8 @@ export function sampleSurface(x, z, includeRamps = true) {
     beachRoadDist,
     gardenRoadDist: grBlendDist,
     outerRingDist: orDist,
+    airportRoadDist: apRoadDist,
+    airportDist: apExclude,
     townRoadDist,
     railDist,
     onChowk: cwDist <= cw.outerRadius + 1.2,
@@ -786,7 +822,7 @@ export function sampleWaterZone(x, z, groundYOverride = null) {
 
   // 3. Arabian Sea / Ocean off Sea Beach Coast (shoreline Z=-318; shallow surf -314..-332, deep ocean <-332)
   const sea = WORLD_CONFIG.landmarks.seaBeach;
-  if (sea && Math.abs(x) < 200 && z < -314) {
+  if (sea && Math.abs(x) < 360 && z < -314) {
     if (sea.seaLevel > waterLevel) {
       waterLevel = sea.seaLevel;
       body = 'sea';

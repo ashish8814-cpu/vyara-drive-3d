@@ -212,6 +212,29 @@ export const MISSIONS = [
       { label: 'Coast CP 4/4 — GIDC Main Gate!', short: 'FINISH', x: 238.0, z: -48.0, radius: 14.5 },
     ],
   },
+  {
+    id: 'airport',
+    name: 'Airport Express Run',
+    shortName: 'Airport',
+    vehicleLabel: 'Any Vehicle',
+    requiredType: 'any',
+    icon: 'A',
+    colorHex: 0x38bdf8,
+    colorCss: '#38bdf8',
+    start: { x: 185.0, z: 344.0, yaw: -Math.PI * 0.5 }, // South Outer Ring straight heading West to Airport!
+    spawnCar: { x: 185.0, z: 344.0, yaw: -Math.PI * 0.5 },
+    triggerRadius: 9.0,
+    reward: 3000,
+    timeLimit: 110,
+    timeBonusPerSec: 12,
+    maxTimeBonus: 1000,
+    stops: [
+      { label: 'Airport Turnoff — Outer Ring Junction', short: 'Turnoff', x: 12.0, z: 350.0, radius: 13.5, toast: 'Turn South into Airport!' },
+      { label: 'Vyara Airport Terminal Drop-Off', short: 'Terminal', x: 12.0, z: 382.0, radius: 13.0, toast: 'Boarding Gate!' },
+      { label: 'Runway 09/27 Observation Deck!', short: 'Runway', x: -115.0, z: 448.0, radius: 15.0, toast: 'Live Takeoff View!' },
+      { label: 'Race to East Runway 27 Finish!', short: 'FINISH', x: 152.0, z: 448.0, radius: 15.0 },
+    ],
+  },
 ];
 
 function makeBadgeSprite(letter, colorCss, subLabel = '') {

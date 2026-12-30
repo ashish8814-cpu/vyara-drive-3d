@@ -98,6 +98,34 @@ function createDashedRoadTexture(baseHex = '#3c4048') {
   return tex;
 }
 
+function createManicuredLawnTexture() {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext("2d");
+  // Alternating sunlit & cool emerald mowing stripes (real botanical garden lawn!)
+  for (let i = 0; i < 8; i++) {
+    ctx.fillStyle = i % 2 === 0 ? "#2f8a36" : "#3fa142";
+    ctx.fillRect(i * 32, 0, 32, 256);
+  }
+  // Fine organic grass blade variation
+  let gs = 4242;
+  for (let i = 0; i < 1800; i++) {
+    gs = (gs * 16807) % 2147483647;
+    const x = gs % 256;
+    gs = (gs * 16807) % 2147483647;
+    const y = gs % 256;
+    ctx.fillStyle = i % 2 === 0 ? "rgba(255,255,210,0.08)" : "rgba(10,55,15,0.10)";
+    ctx.fillRect(x, y, 2, 4);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 6);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function seededRand(seed) {
   let s = seed % 2147483647;
   if (s <= 0) s += 2147483646;
@@ -202,10 +230,10 @@ export class VyaraFlowerGarden {
   _buildGardenGroundAndArch() {
     const cx = this.cx, cz = this.cz, cy = this.cy;
 
-    // Lush emerald manicured garden lawn pad (84m x 84m)
+    // Full lush emerald manicured garden lawn pad (84m x 84m) with mowing stripes!
     const lawn = new THREE.Mesh(
       new THREE.PlaneGeometry(84, 84).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: 0x3b8c3d, roughness: 0.96, polygonOffset: true, polygonOffsetFactor: -1 })
+      new THREE.MeshStandardMaterial({ map: createManicuredLawnTexture(), roughness: 0.94, polygonOffset: true, polygonOffsetFactor: -1 })
     );
     lawn.position.set(cx, cy + 0.03, cz);
     lawn.receiveShadow = true;
@@ -355,50 +383,88 @@ export class VyaraFlowerGarden {
 
   _buildFlowerBedsAndBoulevardPlanters() {
     const cx = this.cx, cz = this.cz, cy = this.cy;
-    const rng = seededRand(202607);
-    const stemMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.9 });
-    const stemGeo = new THREE.CylinderGeometry(0.035, 0.045, 0.42, 4);
-    const bloomGeo = new THREE.DodecahedronGeometry(0.24, 0);
+    const rng = seededRand(202609);
+    const dm = new THREE.Object3D();
+    const tmpCol = new THREE.Color();
 
-    // Palette: Marigold Orange, Marigold Yellow, Rose Red, Pink Lotus/Bougainvillea, Lavender Purple, Daisy White
-    const palette = [0xf97316, 0xfacc15, 0xe11d48, 0xec4899, 0xa855f7, 0xf8fafc, 0xfb7185, 0xfbbf24];
+    // Shared natural materials
+    const stemMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.92 });
+    const bushMat = new THREE.MeshStandardMaterial({ color: 0x1e6b29, roughness: 0.94 });
+    const seedMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.95 });
+    const petalMat = new THREE.MeshStandardMaterial({ roughness: 0.65, metalness: 0.0 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.65 });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.62 });
+    const sunPetalMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.60 });
+    const lavMat = new THREE.MeshStandardMaterial({ color: 0x9333ea, roughness: 0.68 });
 
-    const flowerPositions = [];
-    const flowerColors = [];
+    // Multi-species arrays (so every bed looks like a real botanical garden instead of plain balls!)
+    const bushes = [];
+    const roses = [];       // layered cup blooms (crimson/pink/coral/yellow/orange)
+    const marigolds = [];   // fluffy double-tuft tufts (orange/gold)
+    const sunflowers = [];  // tall stem + flat petal disc + dark center
+    const lavenders = [];   // slender stem + tapered vertical purple/pink spike
+    const daisies = [];     // white multi-petal ring + yellow center
 
-    // 1. Four lush garden quadrant flower parterre lawns (~720 blossoms!)
+    const roseColors = [0xe11d48, 0xf43f5e, 0xfb7185, 0xec4899, 0xfef08a, 0xf97316];
+    const mariColors = [0xf97316, 0xfb923c, 0xfacc15, 0xf59e0b];
+
+    // 1. Keep garden quadrants as FULL lush green lawn with neat stone curb borders & island flower patches!
+    const stoneEdgeMat = new THREE.MeshStandardMaterial({ color: 0xe7dfd1, roughness: 0.88 });
     const quads = [
-      { minX: cx - 31, maxX: cx - 9, minZ: cz - 31, maxZ: cz - 9 },
-      { minX: cx + 9, maxX: cx + 31, minZ: cz - 31, maxZ: cz - 9 },
-      { minX: cx - 31, maxX: cx - 9, minZ: cz + 9, maxZ: cz + 31 },
-      { minX: cx + 9, maxX: cx + 31, minZ: cz + 9, maxZ: cz + 31 },
+      { minX: cx - 31, maxX: cx - 9, minZ: cz - 31, maxZ: cz - 9, species: "marigold" },
+      { minX: cx + 9,  maxX: cx + 31, minZ: cz - 31, maxZ: cz - 9, species: "rose" },
+      { minX: cx - 31, maxX: cx - 9,  minZ: cz + 9,  maxZ: cz + 31, species: "lavender" },
+      { minX: cx + 9,  maxX: cx + 31, minZ: cz + 9,  maxZ: cz + 31, species: "sunflower" },
     ];
     quads.forEach((q, qi) => {
-      // Raised soil flower bed border strip
-      const bed = new THREE.Mesh(
-        new THREE.BoxGeometry(q.maxX - q.minX + 1.4, 0.16, q.maxZ - q.minZ + 1.4),
-        new THREE.MeshStandardMaterial({ color: 0x5c3d28, roughness: 0.98 })
-      );
-      bed.position.set((q.minX + q.maxX) * 0.5, cy + 0.08, (q.minZ + q.maxZ) * 0.5);
-      this.root.add(bed);
+      // Subtle low cream stone border around lawn (NO huge brown dirt rectangles covering the grass!)
+      const qw = q.maxX - q.minX + 1.4;
+      const ql = q.maxZ - q.minZ + 1.4;
+      const qcx = (q.minX + q.maxX) * 0.5;
+      const qcz = (q.minZ + q.maxZ) * 0.5;
+      const bN = new THREE.Mesh(new THREE.BoxGeometry(qw, 0.14, 0.28), stoneEdgeMat);
+      bN.position.set(qcx, cy + 0.08, qcz - ql * 0.5);
+      const bS = bN.clone(); bS.position.z = qcz + ql * 0.5;
+      const bW = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, ql), stoneEdgeMat);
+      bW.position.set(qcx - qw * 0.5, cy + 0.08, qcz);
+      const bE = bW.clone(); bE.position.x = qcx + qw * 0.5;
+      this.root.add(bN, bS, bW, bE);
 
-      for (let gx = q.minX + 0.8; gx <= q.maxX - 0.8; gx += 1.65) {
-        for (let gz = q.minZ + 0.8; gz <= q.maxZ - 0.8; gz += 1.65) {
-          // Leave clean space near gazebo centers inside NE/SW lawns
-          if (Math.hypot(gx - (cx + 20), gz - (cz - 20)) < 5.6) continue;
-          if (Math.hypot(gx - (cx - 20), gz - (cz + 20)) < 5.6) continue;
-          const jx = gx + (rng() - 0.5) * 0.7;
-          const jz = gz + (rng() - 0.5) * 0.7;
-          const hScale = 0.72 + rng() * 0.75;
-          flowerPositions.push({ x: jx, y: sampleHeight(jx, jz, false) + 0.14, z: jz, s: hScale });
-          // Clustered floral ribbons by quadrant!
-          const stripeIdx = (qi * 2 + Math.floor((gx - q.minX) / 5.5)) % palette.length;
-          flowerColors.push(palette[stripeIdx]);
+      // Rich border flower ribbons framing the lush green lawn + graceful corner clusters!
+      for (let gx = q.minX + 0.7; gx <= q.maxX - 0.7; gx += 1.45) {
+        for (let gz = q.minZ + 0.7; gz <= q.maxZ - 0.7; gz += 1.45) {
+          if (Math.hypot(gx - (cx + 20), gz - (cz - 20)) < 6.0) continue; // Keep gazebo clear
+          if (Math.hypot(gx - (cx - 20), gz - (cz + 20)) < 6.0) continue; // Keep gazebo clear
+          if (Math.hypot(gx - (cx - 20), gz - (cz - 20)) < 4.6) continue; // Keep jhula swing clear
+          if (Math.hypot(gx - (cx + 20), gz - (cz + 20)) < 4.6) continue; // Keep jhula swing clear
+
+          // Leave open green lawn pockets in the middle of each quadrant so lawn feels HUGE & inviting!
+          const distToEdge = Math.min(gx - q.minX, q.maxX - gx, gz - q.minZ, q.maxZ - gz);
+          if (distToEdge > 5.8 && Math.sin(gx * 0.28 + qi) * Math.cos(gz * 0.28) < 0.32) continue;
+
+          const jx = gx + (rng() - 0.5) * 0.55;
+          const jz = gz + (rng() - 0.5) * 0.55;
+          const y0 = sampleHeight(jx, jz, false) + 0.03;
+          const s = 0.8 + rng() * 0.45;
+          bushes.push({ x: jx, y: y0 + 0.14 * s, z: jz, sx: 0.9 * s, sy: 0.55 * s, sz: 0.9 * s });
+
+          const spPick = distToEdge < 2.2 ? "daisy" : q.species;
+          if (spPick === "sunflower") {
+            sunflowers.push({ x: jx, y: y0, z: jz, s, rotY: rng() * Math.PI * 2 });
+          } else if (spPick === "lavender") {
+            lavenders.push({ x: jx, y: y0, z: jz, s, col: rng() > 0.35 ? 0x9333ea : 0xa855f7 });
+          } else if (spPick === "daisy") {
+            daisies.push({ x: jx, y: y0, z: jz, s });
+          } else if (spPick === "marigold") {
+            marigolds.push({ x: jx, y: y0, z: jz, s, col: mariColors[Math.floor(rng() * mariColors.length)] });
+          } else {
+            roses.push({ x: jx, y: y0, z: jz, s, col: roseColors[Math.floor(rng() * roseColors.length)] });
+          }
         }
       }
     });
 
-    // 2. Flower-lined Approach Boulevard planters with lush green hedge base ("RASTA FLOWER GRADEN"!)
+    // 2. Flower-lined Approach Boulevard planters with lush foliage + mixed roses, marigolds & daisies!
     const planterMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.86 });
     const hedgeMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.92 });
     const planterBoxes = [];
@@ -407,29 +473,30 @@ export class VyaraFlowerGarden {
         const pz = 74 + oz;
         const py = sampleHeight(px, pz, false);
         planterBoxes.push({ x: px, y: py + 0.24, z: pz });
-        for (let k = -3.0; k <= 3.0; k += 0.6) {
-          for (const rz of [-0.28, 0.28]) {
-            flowerPositions.push({
-              x: px + k + (rng() - 0.5) * 0.22,
-              y: py + 0.50 + rng() * 0.14,
-              z: pz + rz + (rng() - 0.5) * 0.16,
-              s: 0.88 + rng() * 0.48,
-            });
-            flowerColors.push(palette[Math.abs(Math.round(px + k * 4 + rz * 7)) % palette.length]);
+        for (let k = -3.0; k <= 3.0; k += 0.72) {
+          for (const rz of [-0.26, 0.26]) {
+            const fx = px + k + (rng() - 0.5) * 0.22;
+            const fz = pz + rz + (rng() - 0.5) * 0.16;
+            const fy = py + 0.44;
+            const s = 0.85 + rng() * 0.35;
+            if ((Math.abs(Math.round(px + k * 2)) % 4) === 0) {
+              daisies.push({ x: fx, y: fy, z: fz, s });
+            } else if ((Math.abs(Math.round(px + k * 3)) % 3) === 0) {
+              marigolds.push({ x: fx, y: fy, z: fz, s, col: mariColors[Math.floor(rng() * mariColors.length)] });
+            } else {
+              roses.push({ x: fx, y: fy, z: fz, s, col: roseColors[Math.floor(rng() * roseColors.length)] });
+            }
           }
         }
       });
     }
     if (planterBoxes.length) {
       const pBoxIM = new THREE.InstancedMesh(new THREE.BoxGeometry(7.2, 0.48, 1.45), planterMat, planterBoxes.length);
-      const pHedgeIM = new THREE.InstancedMesh(new THREE.BoxGeometry(6.8, 0.42, 1.18), hedgeMat, planterBoxes.length);
-      const dm = new THREE.Object3D();
+      const pHedgeIM = new THREE.InstancedMesh(new THREE.BoxGeometry(6.8, 0.38, 1.18), hedgeMat, planterBoxes.length);
       planterBoxes.forEach((b, i) => {
-        dm.position.set(b.x, b.y, b.z);
-        dm.updateMatrix();
+        dm.position.set(b.x, b.y, b.z); dm.rotation.set(0, 0, 0); dm.scale.setScalar(1); dm.updateMatrix();
         pBoxIM.setMatrixAt(i, dm.matrix);
-        dm.position.set(b.x, b.y + 0.30, b.z);
-        dm.updateMatrix();
+        dm.position.set(b.x, b.y + 0.28, b.z); dm.updateMatrix();
         pHedgeIM.setMatrixAt(i, dm.matrix);
       });
       pBoxIM.instanceMatrix.needsUpdate = true;
@@ -437,57 +504,151 @@ export class VyaraFlowerGarden {
       this.root.add(pBoxIM, pHedgeIM);
     }
 
-    // 3. Build single InstancedMesh pair for ALL 800+ colorful flowers (ultra-low draw calls!)
-    const count = flowerPositions.length;
-    const stemIM = new THREE.InstancedMesh(stemGeo, stemMat, count);
-    const bloomMat = new THREE.MeshStandardMaterial({ roughness: 0.72, metalness: 0.0 });
-    const bloomIM = new THREE.InstancedMesh(bloomGeo, bloomMat, count);
-    const dm = new THREE.Object3D();
-    const tmpCol = new THREE.Color();
-    for (let i = 0; i < count; i++) {
-      const f = flowerPositions[i];
-      dm.position.set(f.x, f.y + 0.18 * f.s, f.z);
-      dm.scale.set(1, f.s, 1);
-      dm.rotation.set(0, i * 0.7, 0);
-      dm.updateMatrix();
-      stemIM.setMatrixAt(i, dm.matrix);
-
-      dm.position.set(f.x, f.y + 0.42 * f.s, f.z);
-      dm.scale.setScalar(0.85 + f.s * 0.45);
-      dm.updateMatrix();
-      bloomIM.setMatrixAt(i, dm.matrix);
-      tmpCol.setHex(flowerColors[i]);
-      bloomIM.setColorAt(i, tmpCol);
+    // 3. Build InstancedMeshes for realistic foliage & all 5 flower species (minimal draw calls!)
+    // Leafy bush tufts underneath garden flowers
+    if (bushes.length) {
+      const bGeo = new THREE.DodecahedronGeometry(0.42, 0);
+      const bIM = new THREE.InstancedMesh(bGeo, bushMat, bushes.length);
+      bushes.forEach((b, i) => {
+        dm.position.set(b.x, b.y, b.z);
+        dm.rotation.set(0, i * 1.1, 0);
+        dm.scale.set(b.sx, b.sy, b.sz);
+        dm.updateMatrix();
+        bIM.setMatrixAt(i, dm.matrix);
+      });
+      bIM.instanceMatrix.needsUpdate = true;
+      this.root.add(bIM);
     }
-    stemIM.instanceMatrix.needsUpdate = true;
-    bloomIM.instanceMatrix.needsUpdate = true;
-    if (bloomIM.instanceColor) bloomIM.instanceColor.needsUpdate = true;
-    this.root.add(stemIM, bloomIM);
-    this.flowerCount = count;
 
-    // 4. Ornamental blooming shade trees along garden perimeter (pink/yellow/green crowns!)
+    // Species A: Layered Roses / Hibiscus (cup petals = flattened cone + crisp upper bloom cluster)
+    if (roses.length) {
+      const stemIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.025, 0.035, 0.42, 4), stemMat, roses.length);
+      const cupIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.24, 0.08, 0.16, 6), petalMat, roses.length);
+      const coreIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.11, 0.06, 0.14, 5), petalMat, roses.length);
+      roses.forEach((f, i) => {
+        dm.position.set(f.x, f.y + 0.2 * f.s, f.z); dm.rotation.set(0, i * 0.7, 0); dm.scale.setScalar(f.s); dm.updateMatrix();
+        stemIM.setMatrixAt(i, dm.matrix);
+        dm.position.set(f.x, f.y + 0.44 * f.s, f.z); dm.rotation.set(0.12, i * 0.9, 0.08); dm.scale.setScalar(f.s); dm.updateMatrix();
+        cupIM.setMatrixAt(i, dm.matrix);
+        dm.position.set(f.x, f.y + 0.50 * f.s, f.z); dm.scale.setScalar(f.s * 0.92); dm.updateMatrix();
+        coreIM.setMatrixAt(i, dm.matrix);
+        tmpCol.setHex(f.col);
+        cupIM.setColorAt(i, tmpCol);
+        coreIM.setColorAt(i, tmpCol.clone().offsetHSL(0, 0.06, 0.12));
+      });
+      [stemIM, cupIM, coreIM].forEach((m) => { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; this.root.add(m); });
+    }
+
+    // Species B: Marigolds / Genda (double-layered flattened ruffled discs!)
+    if (marigolds.length) {
+      const stemIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.025, 0.035, 0.36, 4), stemMat, marigolds.length);
+      const lowIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.26, 0.18, 0.12, 7), petalMat, marigolds.length);
+      const topIM = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.17, 0), petalMat, marigolds.length);
+      marigolds.forEach((f, i) => {
+        dm.position.set(f.x, f.y + 0.18 * f.s, f.z); dm.rotation.set(0, i * 0.8, 0); dm.scale.setScalar(f.s); dm.updateMatrix();
+        stemIM.setMatrixAt(i, dm.matrix);
+        dm.position.set(f.x, f.y + 0.38 * f.s, f.z); dm.updateMatrix();
+        lowIM.setMatrixAt(i, dm.matrix);
+        dm.position.set(f.x, f.y + 0.45 * f.s, f.z); dm.scale.set(f.s, f.s * 0.72, f.s); dm.updateMatrix();
+        topIM.setMatrixAt(i, dm.matrix);
+        tmpCol.setHex(f.col);
+        lowIM.setColorAt(i, tmpCol);
+        topIM.setColorAt(i, tmpCol.clone().offsetHSL(0.01, 0.05, 0.1));
+      });
+      [stemIM, lowIM, topIM].forEach((m) => { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; this.root.add(m); });
+    }
+
+    // Species C: Tall Sunflowers (tall stem + radial yellow petal disc + dark brown seed center!)
+    if (sunflowers.length) {
+      const stemIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.04, 0.055, 1.05, 5), stemMat, sunflowers.length);
+      const headIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.32, 0.32, 0.06, 8), sunPetalMat, sunflowers.length);
+      const discIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.16, 0.09, 7), seedMat, sunflowers.length);
+      sunflowers.forEach((f, i) => {
+        dm.position.set(f.x, f.y + 0.52 * f.s, f.z); dm.rotation.set(0, f.rotY, 0); dm.scale.setScalar(f.s); dm.updateMatrix();
+        stemIM.setMatrixAt(i, dm.matrix);
+        dm.position.set(f.x, f.y + 1.05 * f.s, f.z); dm.rotation.set(0.95, f.rotY, 0); dm.scale.setScalar(f.s); dm.updateMatrix();
+        headIM.setMatrixAt(i, dm.matrix);
+        discIM.setMatrixAt(i, dm.matrix);
+      });
+      [stemIM, headIM, discIM].forEach((m) => { m.instanceMatrix.needsUpdate = true; this.root.add(m); });
+    }
+
+    // Species D: Lavender / Salvia vertical spikes!
+    if (lavenders.length) {
+      const stemIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.02, 0.03, 0.55, 4), stemMat, lavenders.length * 2);
+      const spikeIM = new THREE.InstancedMesh(new THREE.ConeGeometry(0.09, 0.44, 5), lavMat, lavenders.length * 2);
+      lavenders.forEach((f, i) => {
+        for (let k = 0; k < 2; k++) {
+          const idx = i * 2 + k;
+          const ox = k === 0 ? -0.14 : 0.14;
+          const tilt = k === 0 ? -0.12 : 0.12;
+          dm.position.set(f.x + ox, f.y + 0.28 * f.s, f.z); dm.rotation.set(0, i * 0.9, tilt); dm.scale.setScalar(f.s); dm.updateMatrix();
+          stemIM.setMatrixAt(idx, dm.matrix);
+          dm.position.set(f.x + ox * 1.25, f.y + 0.60 * f.s, f.z); dm.rotation.set(0, i * 0.9, tilt); dm.updateMatrix();
+          spikeIM.setMatrixAt(idx, dm.matrix);
+        }
+      });
+      stemIM.instanceMatrix.needsUpdate = true;
+      spikeIM.instanceMatrix.needsUpdate = true;
+      this.root.add(stemIM, spikeIM);
+    }
+
+    // Species E: Crisp White Daisies / Lilies with warm golden center!
+    if (daisies.length) {
+      const stemIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.022, 0.03, 0.34, 4), stemMat, daisies.length);
+      const petalIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.24, 0.20, 0.05, 6), whiteMat, daisies.length);
+      const cenIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.09, 0.09, 0.08, 6), goldMat, daisies.length);
+      daisies.forEach((f, i) => {
+        dm.position.set(f.x, f.y + 0.17 * f.s, f.z); dm.rotation.set(0, i * 1.3, 0); dm.scale.setScalar(f.s); dm.updateMatrix();
+        stemIM.setMatrixAt(i, dm.matrix);
+        dm.position.set(f.x, f.y + 0.35 * f.s, f.z); dm.rotation.set(0.18, i * 1.3, 0.08); dm.updateMatrix();
+        petalIM.setMatrixAt(i, dm.matrix);
+        dm.position.set(f.x, f.y + 0.37 * f.s, f.z); dm.updateMatrix();
+        cenIM.setMatrixAt(i, dm.matrix);
+      });
+      [stemIM, petalIM, cenIM].forEach((m) => { m.instanceMatrix.needsUpdate = true; this.root.add(m); });
+    }
+
+    this.flowerCount = roses.length + marigolds.length + sunflowers.length + lavenders.length * 2 + daisies.length;
+
+    // 4. Realistic Multi-Layered Flowering Trees (Gulmohar, Amaltas, Pink Tabebuia, Neem — NOT single spheres!)
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.92 });
     const treeSpots = [
-      [cx - 38, cz - 38, 0xf472b6], [cx + 38, cz - 38, 0xfacc15],
-      [cx - 38, cz + 38, 0x22c55e], [cx + 38, cz + 38, 0xfb7185],
-      [cx, cz - 39, 0x16a34a], [cx, cz + 39, 0xf472b6],
-      [cx + 39, cz, 0xfbbf24], [cx - 26, cz - 39, 0x22c55e],
-      [cx + 26, cz + 39, 0x22c55e],
+      [cx - 38, cz - 38, [0xf472b6, 0xec4899, 0x22c55e]],
+      [cx + 38, cz - 38, [0xfacc15, 0xfbbf24, 0x16a34a]],
+      [cx - 38, cz + 38, [0x15803d, 0x22c55e, 0x166534]],
+      [cx + 38, cz + 38, [0xef4444, 0xf97316, 0x16a34a]],
+      [cx, cz - 39, [0x16a34a, 0x15803d, 0x4ade80]],
+      [cx, cz + 39, [0xf472b6, 0xfb7185, 0x16a34a]],
+      [cx + 39, cz, [0xfbbf24, 0xf59e0b, 0x16a34a]],
+      [cx - 26, cz - 39, [0x15803d, 0x22c55e, 0x166534]],
+      [cx + 26, cz + 39, [0x16a34a, 0x22c55e, 0x15803d]],
     ];
-    treeSpots.forEach(([tx, tz, cHex]) => {
+    treeSpots.forEach(([tx, tz, palette]) => {
       const tr = new THREE.Group();
       tr.position.set(tx, cy, tz);
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.44, 4.2, 7), trunkMat);
-      trunk.position.y = 2.1;
-      const canopy = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(2.6, 1),
-        new THREE.MeshStandardMaterial({ color: cHex, roughness: 0.82 })
-      );
-      canopy.position.y = 5.2;
-      canopy.scale.set(1.15, 0.78, 1.15);
-      tr.add(trunk, canopy);
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.44, 4.4, 7), trunkMat);
+      trunk.position.y = 2.2;
+      trunk.castShadow = true;
+      tr.add(trunk);
+      const puffs = [
+        [0, 5.4, 0, 2.2, 0.72, 2.2],
+        [-1.4, 4.6, 0.9, 1.55, 0.75, 1.55],
+        [1.5, 4.8, -0.7, 1.65, 0.72, 1.65],
+        [0.4, 5.0, 1.4, 1.4, 0.7, 1.4],
+      ];
+      puffs.forEach(([ox, oy, oz, sx, sy, sz], pi) => {
+        const leaf = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(1.0, 1),
+          new THREE.MeshStandardMaterial({ color: palette[pi % palette.length], roughness: 0.86 })
+        );
+        leaf.position.set(ox, oy, oz);
+        leaf.scale.set(sx, sy * sx * 0.78, sz);
+        leaf.castShadow = true;
+        tr.add(leaf);
+      });
       this.root.add(tr);
-      this.colliders.push({ type: 'circle', x: tx, z: tz, r: 0.55 });
+      this.colliders.push({ type: "circle", x: tx, z: tz, r: 0.55 });
     });
   }
 

@@ -1,6 +1,6 @@
 // Minimalist Cockpit HUD, SVG Tachometer, Mini-Map, Interactive Full-Screen "Where to Go" Map & GPS Banner
 import { VEHICLES, WORLD_CONFIG, MAP_DESTINATIONS, STUNT_RAMPS } from './config.js';
-import { SMOOTH_DIRT_MAIN, SMOOTH_DIRT_SPUR, SMOOTH_GHAT_ROAD, SMOOTH_RIVER, SMOOTH_GAM_ROAD, SMOOTH_BEACH_CONN, SMOOTH_BEACH_BLVD, SMOOTH_GARDEN_ROAD, SMOOTH_OUTER_RING } from './terrain.js';
+import { SMOOTH_DIRT_MAIN, SMOOTH_DIRT_SPUR, SMOOTH_GHAT_ROAD, SMOOTH_RIVER, SMOOTH_GAM_ROAD, SMOOTH_BEACH_CONN, SMOOTH_BEACH_BLVD, SMOOTH_GARDEN_ROAD, SMOOTH_OUTER_RING, SMOOTH_AIRPORT_ROAD } from './terrain.js';
 import { MISSIONS, formatINR } from './missions.js';
 import { computeGpsRoute, getGpsSteerTarget, getRouteDistance, formatGpsDistance } from './gps.js';
 import { GARAGE_CATEGORIES, GARAGE_ITEMS, getGarageItem, makeItemKey } from './garageConfig.js';
@@ -123,8 +123,8 @@ export class HudManager {
 
   getMapConverter(sz) {
     return (wx, wz) => ({
-      mx: sz * 0.5 + (wx / 445) * (sz * 0.44),
-      my: sz * 0.5 + (wz / 445) * (sz * 0.44),
+      mx: sz * 0.5 + (wx / 515) * (sz * 0.44),
+      my: sz * 0.5 + (wz / 515) * (sz * 0.44),
     });
   }
 
@@ -167,11 +167,11 @@ export class HudManager {
     ctx.stroke();
 
     // Arabian Sea / Ocean & Golden Sandy Beach along North Coast!
-    const seaNW = toMap(-175, -420);
-    const seaSE = toMap(175, -314);
+    const seaNW = toMap(-360, -540);
+    const seaSE = toMap(360, -314);
     ctx.fillStyle = 'rgba(14, 165, 198, 0.9)';
     ctx.fillRect(seaNW.mx, seaNW.my, seaSE.mx - seaNW.mx, seaSE.my - seaNW.my);
-    const sandNW = toMap(-155, -318);
+    const sandNW = toMap(-260, -318);
     const sandSE = toMap(155, -279);
     ctx.fillStyle = 'rgba(224, 192, 128, 0.88)';
     ctx.fillRect(sandNW.mx, sandNW.my, sandSE.mx - sandNW.mx, sandSE.my - sandNW.my);
@@ -179,7 +179,7 @@ export class HudManager {
     // Coastal Highway Connector & Palm-Lined Boulevard
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.92)';
     ctx.lineWidth = 2.8 * scale;
-    [SMOOTH_BEACH_CONN, SMOOTH_BEACH_BLVD, SMOOTH_GARDEN_ROAD, SMOOTH_OUTER_RING].forEach((road) => {
+    [SMOOTH_BEACH_CONN, SMOOTH_BEACH_BLVD, SMOOTH_GARDEN_ROAD, SMOOTH_OUTER_RING, SMOOTH_AIRPORT_ROAD].forEach((road) => {
       ctx.beginPath();
       road.forEach((p, i) => {
         const m = toMap(p.x, p.z);
@@ -229,6 +229,11 @@ export class HudManager {
     drawPad(WORLD_CONFIG.landmarks.vyaraFort.x, WORLD_CONFIG.landmarks.vyaraFort.z, 12, 10, 'rgba(217, 119, 6, 0.46)');
     if (WORLD_CONFIG.landmarks.flowerGarden) {
       drawPad(WORLD_CONFIG.landmarks.flowerGarden.x, WORLD_CONFIG.landmarks.flowerGarden.z, 26, 26, 'rgba(236, 72, 153, 0.52)');
+    }
+    if (WORLD_CONFIG.landmarks.airport) {
+      const ap = WORLD_CONFIG.landmarks.airport;
+      drawPad(ap.x, ap.z, 108, 9, 'rgba(51, 65, 85, 0.92)');
+      drawPad(ap.terminalX, ap.terminalZ, 24, 6, 'rgba(56, 189, 248, 0.72)');
     }
 
     // Peaceful Gam Irrigation Canal (light blue narrow stream!)
@@ -603,8 +608,8 @@ export class HudManager {
         this.callbacks.onSetWaypoint(best);
       } else {
         // Inverse map projection -> world (wx, wz)
-        const wx = ((cx - 220) / (440 * 0.44)) * 445;
-        const wz = ((cy - 220) / (440 * 0.44)) * 445;
+        const wx = ((cx - 220) / (440 * 0.44)) * 515;
+        const wz = ((cy - 220) / (440 * 0.44)) * 515;
         const maxB = WORLD_CONFIG.halfSize - 55;
         const cxW = Math.max(-maxB, Math.min(maxB, wx));
         const czW = Math.max(-maxB, Math.min(maxB, wz));
@@ -696,7 +701,7 @@ export class HudManager {
     this.weatherBtn?.addEventListener('click', () => this.callbacks.onToggleWeather?.());
     document.getElementById('btn-qual')?.addEventListener('click', () => this.callbacks.onToggleQuality());
     this.soundBtn?.addEventListener('click', () => this.callbacks.onToggleMute());
-    ['garden', 'beach', 'gam', 'market', 'toll', 'ghat', 'river', 'ring'].forEach((id) => {
+    ['garden', 'beach', 'gam', 'market', 'toll', 'ghat', 'river', 'ring', 'airport', 'ships'].forEach((id) => {
       document.getElementById(`btn-sc-${id}`)?.addEventListener('click', () => {
         this.callbacks.onShortcut?.(id);
         this.closeMenuDrawer?.();
@@ -859,6 +864,7 @@ export class HudManager {
       village: 'G',
       fort: 'K',
       statue: 'O',
+      airport: 'A',
       flowerGarden: '✿',
       outerRing: 'O',
       ghat: '▲',
@@ -1034,7 +1040,7 @@ export class HudManager {
     const half = sz * 0.5;
     const baseSz = this.radarBaseSize;
     const zoom = 2.05; // Tight GTA-style street/highway radar zoom around the player!
-    const baseScale = (baseSz * 0.44) / 445; // px per world meter in staticRadar
+    const baseScale = (baseSz * 0.44) / 515; // px per world meter in staticRadar
     const pxPerMeter = baseScale * zoom;
 
     ctx.clearRect(0, 0, sz, sz);
@@ -1390,6 +1396,40 @@ export class HudManager {
         ctx.fillStyle = '#082f49';
         ctx.font = '900 8px system-ui, sans-serif';
         ctx.fillText('M', mp.rx, mp.ry + 0.5);
+      }
+    }
+
+    // Live Moving Airplanes & Big Sea Ships on Radar!
+    if (this._liveShips?.length) {
+      ctx.fillStyle = "#e0f2fe";
+      ctx.strokeStyle = "#0369a1";
+      ctx.lineWidth = 1.2;
+      for (const sh of this._liveShips) {
+        const sp = toRadar(sh.x, sh.z);
+        if (Math.hypot(sp.rx - half, sp.ry - half) > half - 6) continue;
+        ctx.beginPath();
+        ctx.arc(sp.rx, sp.ry, 3.0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+    if (this._livePlanes?.length) {
+      for (const pl of this._livePlanes) {
+        const pp = toRadar(pl.x, pl.z);
+        let dx = pp.rx - half, dy = pp.ry - half;
+        const d = Math.hypot(dx, dy);
+        const maxR = half - 8;
+        if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
+        ctx.fillStyle = "#38bdf8";
+        ctx.strokeStyle = "#082f49";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(half + dx, half + dy, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "900 7px system-ui, sans-serif";
+        ctx.fillText("✈", half + dx, half + dy + 0.5);
       }
     }
 
@@ -1957,6 +1997,11 @@ export class HudManager {
     btn?.classList.toggle('is-police-on', !!enabled);
   }
 
+  setLiveRadarExtras(planes = [], ships = []) {
+    this._livePlanes = planes;
+    this._liveShips = ships;
+  }
+
   updatePoliceHud() {
     this.wantedHudEl?.classList.remove('is-active', 'is-evading');
     this.minimapWrapEl?.classList.remove('is-wanted');
@@ -2060,9 +2105,17 @@ export class HudManager {
         }
       } else {
       const gam = WORLD_CONFIG.landmarks.gam;
+      const fg = WORLD_CONFIG.landmarks.flowerGarden;
+      const ap = WORLD_CONFIG.landmarks.airport;
       const inGam = gam && Math.hypot(activeX - gam.x, activeZ - gam.z) < 48;
-      const inBeach = activeZ < -262 && Math.abs(activeX) < 168;
-      if (inGam) {
+      const inBeach = activeZ < -262 && Math.abs(activeX) < 310;
+      const inGarden = fg && Math.max(Math.abs(activeX - fg.x), Math.abs(activeZ - fg.z)) < 46;
+      const inAirport = ap && Math.abs(activeX - ap.x) < 190 && activeZ > 370 && activeZ < 476;
+      if (inAirport) {
+        this.surfaceEl.textContent = 'Vyara Regional Airport';
+      } else if (inGarden) {
+        this.surfaceEl.textContent = 'Vyara Flower Garden (Ful Baug)';
+      } else if (inGam) {
         this.surfaceEl.textContent = nearSafeHouse ? 'My Home • Safe House' : 'Peaceful Gam (Village)';
       } else if (inBeach) {
         this.surfaceEl.textContent = activeZ < -314 ? 'Arabian Sea Surf' : 'Sea Beach Coast';

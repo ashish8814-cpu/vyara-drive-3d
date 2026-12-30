@@ -195,6 +195,127 @@ function buildWoodBench(woodMat) {
   return g;
 }
 
+function createWakeMesh(width = 6, length = 26) {
+  const geo = new THREE.PlaneGeometry(width, length);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0xe0f7ff,
+    transparent: true,
+    opacity: 0.48,
+    depthWrite: false,
+  });
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(0, 0.14, -length * 0.55);
+  return m;
+}
+
+// 1. Giant Cargo Container Ship (~46m long, stacked colorful containers, bridge & funnel)
+function buildCargoShip(nightBulbs) {
+  const ship = new THREE.Group();
+  const hullMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.35 });
+  const redBottom = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.65 });
+  const deckMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.8 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
+  const cCols = [0xdc2626, 0x0284c7, 0x16a34a, 0xf59e0b, 0x7c3aed, 0xec4899];
+
+  const keel = new THREE.Mesh(new THREE.BoxGeometry(10.6, 2.2, 42), redBottom);
+  keel.position.y = 0.2;
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(11.2, 3.8, 44), hullMat);
+  hull.position.y = 2.6;
+  hull.castShadow = true;
+  // Tapered bow pointing +Z
+  const bow = new THREE.Mesh(new THREE.ConeGeometry(7.9, 10.5, 4).rotateX(Math.PI / 2).rotateZ(Math.PI / 4), hullMat);
+  bow.scale.set(1.0, 0.48, 1.0);
+  bow.position.set(0, 2.6, 26.8);
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.35, 42), deckMat);
+  deck.position.y = 4.55;
+  ship.add(keel, hull, bow, deck);
+
+  // Stacked shipping containers
+  for (let row = 0; row < 4; row++) {
+    for (let col = -1; col <= 1; col++) {
+      const tiers = 2 + ((row + col + 4) % 2);
+      for (let t = 0; t < tiers; t++) {
+        const cm = new THREE.MeshStandardMaterial({ color: cCols[(row * 3 + col + t + 6) % cCols.length], roughness: 0.62 });
+        const box = new THREE.Mesh(new THREE.BoxGeometry(2.85, 2.2, 6.2), cm);
+        box.position.set(col * 3.1, 5.8 + t * 2.28, -4 + row * 6.9);
+        ship.add(box);
+      }
+    }
+  }
+  // Aft White Bridge Superstructure & Funnel
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(9.2, 9.6, 6.4), whiteMat);
+  bridge.position.set(0, 9.2, -15.6);
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(9.4, 1.6, 2.4), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.8 }));
+  glass.position.set(0, 12.6, -13.1);
+  const funnel = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.35, 4.4, 8), new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.5 }));
+  funnel.position.set(0, 15.8, -16.8);
+  const mastBulb = new THREE.Mesh(new THREE.SphereGeometry(0.42, 6, 6), nightBulbs);
+  mastBulb.position.set(0, 18.2, -15.0);
+  ship.add(bridge, glass, funnel, mastBulb, createWakeMesh(13.5, 44));
+  return ship;
+}
+
+// 2. Sleek White Luxury Cruise / Passenger Ferry (~32m long!)
+function buildCruiseShip(nightBulbs) {
+  const ship = new THREE.Group();
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3, metalness: 0.18 });
+  const blueMat = new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.22, metalness: 0.55 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 });
+
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(9.2, 3.6, 30), whiteMat);
+  hull.position.y = 1.9;
+  const bow = new THREE.Mesh(new THREE.ConeGeometry(6.5, 8.5, 4).rotateX(Math.PI / 2).rotateZ(Math.PI / 4), whiteMat);
+  bow.scale.set(1.0, 0.55, 1.0);
+  bow.position.set(0, 2.0, 19.0);
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(9.4, 0.65, 30.2), blueMat);
+  stripe.position.y = 2.45;
+  const deck1 = new THREE.Mesh(new THREE.BoxGeometry(8.2, 2.8, 22), whiteMat);
+  deck1.position.set(0, 5.0, -1.5);
+  const win1 = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.95, 20.5), blueMat);
+  win1.position.set(0, 5.2, -1.5);
+  const deck2 = new THREE.Mesh(new THREE.BoxGeometry(6.8, 2.5, 14.5), whiteMat);
+  deck2.position.set(0, 7.6, -2.5);
+  const win2 = new THREE.Mesh(new THREE.BoxGeometry(7.0, 0.85, 13.0), blueMat);
+  win2.position.set(0, 7.8, -2.5);
+  const funnel = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.25, 3.8, 10), goldMat);
+  funnel.position.set(0, 10.4, -5.8);
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.38, 6, 6), nightBulbs);
+  beacon.position.set(0, 12.6, -5.8);
+  ship.add(hull, bow, stripe, deck1, win1, deck2, win2, funnel, beacon, createWakeMesh(10.8, 32));
+  return ship;
+}
+
+// 3. Colorful Indian Fishing Trawler / Boat (~16m long)
+function buildFishingBoat(hullHex, cabinHex, nightBulbs) {
+  const b = new THREE.Group();
+  const hullMat = new THREE.MeshStandardMaterial({ color: hullHex, roughness: 0.68 });
+  const cabMat = new THREE.MeshStandardMaterial({ color: cabinHex, roughness: 0.55 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c4a21, roughness: 0.85 });
+
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(4.6, 2.0, 14.0), hullMat);
+  hull.position.y = 0.8;
+  const bow = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 2.35, 3.6, 4).rotateX(Math.PI / 2).rotateZ(Math.PI / 4), hullMat);
+  bow.scale.set(1.0, 0.62, 1.0);
+  bow.position.set(0, 0.85, 8.6);
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.45, 14.2), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 }));
+  rail.position.y = 1.95;
+  b.add(rail);
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(3.3, 2.9, 4.5), cabMat);
+  cabin.position.set(0, 3.0, -2.4);
+  const win = new THREE.Mesh(new THREE.BoxGeometry(3.45, 0.85, 2.2), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.8 }));
+  win.position.set(0, 3.65, -1.6);
+  b.add(win);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 8.2, 6), woodMat);
+  mast.position.set(0, 5.4, 2.0);
+  const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 5.8, 5).rotateX(1.2), woodMat);
+  boom.position.set(0, 5.6, -0.5);
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.26, 6, 6), nightBulbs);
+  bulb.position.set(0, 9.6, 2.0);
+  b.add(hull, bow, cabin, mast, boom, bulb, createWakeMesh(5.6, 18));
+  return b;
+}
+
 export function buildSeaBeachCoast(scene) {
   const grp = new THREE.Group();
   const colliders = [];
@@ -246,7 +367,7 @@ export function buildSeaBeachCoast(scene) {
   grp.add(bSign);
 
   // 2. Wide Golden Sandy Beach Surface (dry sand transitioning into darker firm wet shoreline sand!)
-  const sandGeo = new THREE.PlaneGeometry(310, 46, 36, 8);
+  const sandGeo = new THREE.PlaneGeometry(520, 46, 52, 8);
   sandGeo.rotateX(-Math.PI / 2);
   const sPos = sandGeo.attributes.position;
   for (let i = 0; i < sPos.count; i++) {
@@ -262,12 +383,12 @@ export function buildSeaBeachCoast(scene) {
   grp.add(sandMesh);
 
   // 3. Animated Blue-Turquoise Ocean / Sea stretching smoothly past fog horizon!
-  const oceanW = 920;
-  const oceanD = 520;
-  const oceanGeo = new THREE.PlaneGeometry(oceanW, oceanD, 34, 18);
+  const oceanW = 1520;
+  const oceanD = 880;
+  const oceanGeo = new THREE.PlaneGeometry(oceanW, oceanD, 48, 26);
   oceanGeo.rotateX(-Math.PI / 2);
   const oPos = oceanGeo.attributes.position;
-  const baseZ = -574; // spans -314 (shoreline) out to -834 (well past horizon fog!)
+  const baseZ = -754; // spans -314 (shoreline) out to -1194 past horizon fog!
   const baseOceanPos = new Float32Array(oPos.array.length);
   for (let i = 0; i < oPos.count; i++) {
     const wz = baseZ + oPos.getZ(i);
@@ -277,13 +398,13 @@ export function buildSeaBeachCoast(scene) {
     baseOceanPos[i * 3 + 2] = wz;
   }
   const oceanMat = new THREE.MeshStandardMaterial({
-    color: 0x0ea5c6,
-    emissive: 0x044b61,
-    emissiveIntensity: 0.3,
-    roughness: 0.24,
-    metalness: 0.34,
+    color: 0x0284a8,
+    emissive: 0x033c54,
+    emissiveIntensity: 0.28,
+    roughness: 0.16,
+    metalness: 0.46,
     transparent: true,
-    opacity: 0.92,
+    opacity: 0.95,
     side: THREE.DoubleSide,
   });
   const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
@@ -291,7 +412,7 @@ export function buildSeaBeachCoast(scene) {
   grp.add(oceanMesh);
 
   // 4. White Shoreline Foam Ribbon lapping smoothly back and forth along the surf edge!
-  const foamGeo = new THREE.PlaneGeometry(310, 4.2, 24, 1);
+  const foamGeo = new THREE.PlaneGeometry(520, 4.8, 36, 1);
   foamGeo.rotateX(-Math.PI / 2);
   const foamMat = new THREE.MeshBasicMaterial({
     color: 0xe0f7ff,
@@ -359,13 +480,55 @@ export function buildSeaBeachCoast(scene) {
     grp.add(bench);
   });
 
+  // Extra coconut palms extending across widened coastal flanks (-220..-140 & +140..+220)
+  [-218, -186, -154, 152, 184, 216].forEach((fx) => {
+    const p = buildCoconutPalm(trunkMat, frondMat, (fx * 0.21) % (Math.PI * 2));
+    const pz = -282.5;
+    p.position.set(fx, sampleHeight(fx, pz, false), pz);
+    grp.add(p);
+    colliders.push({ type: "circle", x: fx, z: pz, r: 0.36 });
+  });
+
+  // 5 LIVE Cruising Big Boats / Ships in the expanded Arabian Sea!
+  const shipSpecs = [
+    { mesh: buildCargoShip(bulbMat), rx: 220, rz: 48, cz: -468, cx: 0, speed: 0.042, phase: 0.4, scale: 1.05, name: "MV Gujarat Cargo" },
+    { mesh: buildCruiseShip(bulbMat), rx: 120, rz: 24, cz: -386, cx: 12, speed: -0.055, phase: 1.6, scale: 1.08, name: "Arabian Queen Ferry" },
+    { mesh: buildFishingBoat(0x0284c7, 0xf8fafc, bulbMat), rx: 118, rz: 22, cz: -358, cx: -40, speed: 0.095, phase: 0.9, scale: 1.0, name: "Matsya 1" },
+    { mesh: buildFishingBoat(0xdc2626, 0xfef3c7, bulbMat), rx: 132, rz: 26, cz: -368, cx: 45, speed: -0.088, phase: 3.8, scale: 0.95, name: "Sagar Rani" },
+    { mesh: buildFishingBoat(0x16a34a, 0xf8fafc, bulbMat), rx: 185, rz: 34, cz: -432, cx: -10, speed: 0.078, phase: 5.2, scale: 1.1, name: "Daman Express" },
+  ];
+  const liveShips = [];
+  shipSpecs.forEach((sp) => {
+    sp.mesh.scale.setScalar(sp.scale);
+    grp.add(sp.mesh);
+    liveShips.push(sp);
+  });
+
   // Beach crowd pedestrians are now managed by NpcCrowdManager (realistic Avaturn GLB clones)
   scene.add(grp);
 
   let waveAccum = 0;
   return {
     colliders,
+    getShipPositions() {
+      return liveShips.map((s) => ({ x: s.mesh.position.x, z: s.mesh.position.z, yaw: s.mesh.rotation.y, name: s.name }));
+    },
     update(timeSec, nightFactor) {
+      // Move & bob all 5 live big ships smoothly across the Arabian Sea!
+      for (let i = 0; i < liveShips.length; i++) {
+        const s = liveShips[i];
+        const a = timeSec * s.speed + s.phase;
+        const x = s.cx + Math.cos(a) * s.rx;
+        const z = s.cz + Math.sin(a) * s.rz;
+        const vx = -Math.sin(a) * s.rx * s.speed;
+        const vz = Math.cos(a) * s.rz * s.speed;
+        s.mesh.position.set(x, seaY + Math.sin(timeSec * 1.4 + s.phase) * 0.24, z);
+        s.mesh.rotation.set(
+          Math.sin(timeSec * 1.1 + s.phase) * 0.025,
+          Math.atan2(vx, vz),
+          Math.cos(timeSec * 1.35 + s.phase) * 0.035
+        );
+      }
       // Gentle rolling vertex waves (throttled ~30Hz for super smooth mobile FPS!)
       waveAccum += 1;
       if (waveAccum % 2 === 0) {

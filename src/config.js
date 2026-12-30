@@ -1,9 +1,9 @@
 // Shared configuration for Bharat Drive 3D
 
 export const WORLD_CONFIG = {
-  size: 1440,
-  halfSize: 720,
-  terrainSegments: 196,
+  size: 1840,
+  halfSize: 920,
+  terrainSegments: 210,
   // NH-48 rounded-rectangle highway loop parameters
   highway: {
     hx: 65,          // half straight X segment
@@ -38,7 +38,7 @@ export const WORLD_CONFIG = {
     gam: { x: 242, z: 202, y: 0.6 },     // Peaceful countryside Indian Village ("Gam")
     safeHouse: { x: 242, z: 220, doorX: 242, doorZ: 213.6, yardX: 234, yardZ: 207 }, // Player's cozy Kacha Ghar Safe House
     coastalJunction: { x: -12, z: -210 }, // NH-53 North branch to Sea Beach coastal highway
-    seaBeach: { x: 0, z: -294, shoreZ: -318, seaLevel: -0.12 }, // Golden Sea Beach & Arabian Sea
+    seaBeach: { x: 0, z: -294, shoreZ: -318, seaLevel: -0.12 }, // Expanded Golden Sea Beach & Arabian Sea
     flowerGarden: {
       x: 358,
       z: 74,
@@ -47,6 +47,21 @@ export const WORLD_CONFIG = {
       parkX: 306,
       parkZ: 74,
       radius: 46,
+    },
+    airport: {
+      x: 12,
+      z: 448,
+      runwayY: 0.65,
+      runwayLength: 340,
+      runwayWidth: 24,
+      terminalX: 12,
+      terminalZ: 396,
+      towerX: 76,
+      towerZ: 399,
+      hangarX: -58,
+      hangarZ: 398,
+      dropOffX: 12,
+      dropOffZ: 382,
     },
     outerRingSouth: { x: 185, z: 342 },
     outerRingWest: { x: -366, z: 30 },
@@ -77,11 +92,12 @@ export const WORLD_CONFIG = {
 };
 
 export const MAP_DESTINATIONS = [
+  { id: 'airport', name: 'Vyara Regional Airport (Live Planes)', tag: 'Airport', x: 12, z: 382, color: '#38bdf8', icon: 'A' },
   { id: 'flowerGarden', name: 'Vyara Flower Garden (Ful Baug)', tag: 'Garden', x: 312, z: 74, color: '#ec4899', icon: 'F' },
   { id: 'gidc', name: 'Vyara GIDC Industrial Area', tag: 'GIDC', x: 238, z: -48, color: '#f59e0b', icon: 'I' },
   { id: 'metroBridge', name: 'River Cable-Stayed Metro Pul', tag: 'Metro Pul', x: 24, z: 176, color: '#06b6d4', icon: 'M' },
   { id: 'customGarage', name: 'Vyara Custom Garage', tag: 'Garage', x: 150, z: -90, color: '#06b6d4', icon: 'G' },
-  { id: 'beach', name: 'Sea Beach Coast', tag: 'Beach', x: 0, z: -294, color: '#0ea5e9' },
+  { id: 'beach', name: 'Sea Beach & Big Ships', tag: 'Beach', x: 0, z: -294, color: '#0ea5e9' },
   { id: 'gamHome', name: 'Village Home (Gam)', tag: 'Home', x: 242, z: 214, color: '#22c55e' },
   { id: 'outerRing', name: 'Grand Outer Ring (South)', tag: 'Ring Rd', x: 185, z: 342, color: '#8b5cf6', icon: 'O' },
   { id: 'station', name: 'Vyara Railway Station', tag: 'Station', x: 106, z: 26, color: '#facc15' },

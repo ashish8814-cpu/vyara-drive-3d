@@ -48,7 +48,7 @@ class BharatDriveGame {
     this.updatePixelRatio();
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.25, 1600);
+    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.25, 2400);
 
     // HDRI / PMREM environment lighting (golden-hour sky + softbox reflections; upgrades seamlessly if ./env/golden_hour.hdr exists)
     this.envManager = new EnvironmentManager(this.renderer, this.scene);
@@ -1030,7 +1030,7 @@ class BharatDriveGame {
     }
     const soc = this.world?.socialNpcs?.getRosterCounts?.() || { total: 0, restaurant: 0, home: 0, work_gidc_market: 0, beach_sea: 0, walking_chatting: 0 };
     const crowd = this.world?.npcCrowd?.totalCount || 0;
-    const garden = this.world?.flowerGarden?.getCount?.() || 0;
+    const garden = (this.world?.flowerGarden?.getCount?.() || 0) + (this.world?.airport?.npcs?.length || 0) || 0;
     const transit = this.livingHumans?.getTransitCounts?.() || 0;
     const total = soc.total + crowd + transit + garden;
     if (!total) return false;
@@ -1255,6 +1255,8 @@ class BharatDriveGame {
       gam: { x: 234, z: 206, yaw: 0.45 },                 // Peaceful Gam Safe House courtyard
       river: { x: -34, z: 248, yaw: 0 },                  // Vyara River Front Ghat
       ring: { x: 185, z: 342, yaw: Math.PI * 0.5 },       // Grand Outer Ring South Straight facing East!
+      airport: { x: -124, z: 434, yaw: 1.08 },            // Scenic Runway 09, Terminal, ATC Tower & Live Takeoff vista!
+      ships: { x: 0, z: -308, yaw: Math.PI },             // Sandy Beach shoreline gazing straight North at big live ships!
     };
     const spot = safeSpots[dest.id] || { x: dest.x, z: dest.z, yaw: dest.yaw ?? 0 };
     if (this.player.active) {
@@ -1329,6 +1331,8 @@ class BharatDriveGame {
       ghat: { x: -298, z: -158, title: 'HILLTOP VIEWPOINT', sub: 'Saputara Ghat Valley Panorama' },
       river: { x: -34, z: 248, title: 'VYARA RIVER FRONT', sub: 'Swami Vivekanand Ghat & Bridge' },
       ring: { x: 185, z: 342, title: 'GRAND OUTER RING', sub: 'Scenic Expanded Valley Highway' },
+      airport: { x: -124, z: 434, title: 'VYARA AIRPORT', sub: 'Runway 09/27 • Live Flights Taking Off!' },
+      ships: { x: 0, z: -308, title: 'ARABIAN SEA SHIPS', sub: 'Cargo Ship, Cruise Ferry & Trawlers!' },
     };
     const sp = spots[id];
     if (!sp) return;
@@ -1982,6 +1986,7 @@ class BharatDriveGame {
       }
     }
 
+    this.hud.setLiveRadarExtras?.(this.world?.airport?.getPlaneMapPositions?.() || [], this.world?.seaBeach?.getShipPositions?.() || []);
     this.hud.update(this.physics, this.player, this.traffic, this.damageState.total, this.nearRepairBay, this.nearbyEnterTarget, null, this.missions, this.nearSafeHouse, this.world.railwaySystem);
 
     this.renderer.render(this.scene, this.camera);
