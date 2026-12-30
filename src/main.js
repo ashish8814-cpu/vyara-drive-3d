@@ -14,7 +14,6 @@ import { InputController } from './controls.js';
 import { HudManager } from './hud.js';
 import { TrafficManager } from './traffic.js';
 import { PlayerCharacter } from './player.js';
-import { PoliceSystem } from './police.js';
 import { MissionSystem, formatINR } from './missions.js';
 import { createFloatingGpsArrow, getGpsSteerTarget } from './gps.js';
 import { saveManager } from './saveManager.js';
@@ -92,13 +91,6 @@ class BharatDriveGame {
     });
     this.npcPhysics = new NpcPhysicsManager(this.cityMapRoot);
     this.npcPhysics.registerProceduralList(this.world.npcs);
-    this.police = new PoliceSystem(this.cityMapRoot);
-    this.police.setEventCallback((evt) => {
-      if (evt.type === 'wanted') {
-        const starsText = '★'.repeat(evt.stars);
-        this.hud?.showBanner(`WANTED: ${evt.reason || 'Crime!'}`, `${starsText}  Gujarat Police Pursuing`, 'is-wanted-alert', 2000);
-      }
-    });
     this.missions = new MissionSystem(this.cityMapRoot, {
       onStartMission: (m) => this.handleMissionStarted(m),
       onCheckpoint: (m, idx, total, toast) => {
@@ -209,19 +201,7 @@ class BharatDriveGame {
       onToggleWeather: () => this.toggleWeather(),
       onToggleQuality: () => this.toggleQuality(),
       onToggleMute: () => this.toggleMute(),
-      onTogglePolice: () => {
-        const next = this.police.setEnabled(!this.police.enabled);
-        this.hud.setPoliceEnabledLabel(next);
-        this.hud.showBanner(next ? 'POLICE: ON' : 'POLICE: OFF', next ? 'Traffic & toll rules active' : 'Peaceful free-roam mode', next ? '' : 'is-escaped', 1800);
-      },
-      onClearWanted: () => {
-        if (this.police.stars > 0) {
-          this.police.clearAll();
-          this.hud.showBanner('WANTED CLEARED', 'Back to peaceful free-roam', 'is-escaped', 1800);
-        } else {
-          this.hud.showBanner('NO WANTED LEVEL', 'You are already clear', '', 1400);
-        }
-      },
+      onShortcut: (id) => this.handleShortcut(id),
       onResetCar: () => this.resetCar(),
       onSetWaypoint: (dest) => this.setWaypoint(dest),
       onTeleport: (dest) => this.teleportTo(dest),
@@ -323,9 +303,6 @@ class BharatDriveGame {
     this.particles.emitSparks(hit.hitX, hit.hitY, hit.hitZ, 12 + Math.round(hit.strength * 14));
     this.cameraShake = Math.min(0.65, this.cameraShake + hit.strength * 0.45);
     this.sound.playCrashSound(hit.strength);
-    if (isCivilian) {
-      this.police?.onTrafficHit(hit.impactSpeed ?? 0);
-    }
     this.missions?.onVehicleCrash(hit.strength);
   }
 
@@ -418,8 +395,7 @@ class BharatDriveGame {
       this.physics.setVehicle(this.personalSpec, true);
       this.hud.setActiveVehicle(this.personalSpec);
       this.snapCamera();
-      this.hud.setBustedVisible(false);
-      this.police.finishBustedRespawn();
+      this.hud.setBustedVisible?.(false);
     }, 2600);
   }
 
@@ -590,7 +566,6 @@ class BharatDriveGame {
     }
     this.clearWaterDamageState();
     this.missions?.cancelMission?.();
-    this.police?.clearAll?.();
     saveManager.resetAll();
     this.missions.setCashDirect(5000);
     this.timeModeIdx = 0;
@@ -643,7 +618,6 @@ class BharatDriveGame {
         this.vehicleModel.applyDamageVisuals(this.damageState);
       }
       this.physics.nitro = 100;
-      this.police?.clearAll();
       this.clearWaterDamageState();
 
       // Save current car, time & ₹ Cash in localStorage
@@ -774,7 +748,6 @@ class BharatDriveGame {
         this.player.enterCar();
         this.hud.setOnFootMode(false);
         this.hud.setActiveVehicle({ id: hijack.spec.id, name: hijack.displayName });
-        this.police?.onVehicleHijack(wasMoving);
         this.sound.playBumpThud(hijack.spec.physics.engineType === 'heavy_diesel' ? 0.58 : 0.34);
         return;
       }
@@ -1057,8 +1030,9 @@ class BharatDriveGame {
     }
     const soc = this.world?.socialNpcs?.getRosterCounts?.() || { total: 0, restaurant: 0, home: 0, work_gidc_market: 0, beach_sea: 0, walking_chatting: 0 };
     const crowd = this.world?.npcCrowd?.totalCount || 0;
+    const garden = this.world?.flowerGarden?.getCount?.() || 0;
     const transit = this.livingHumans?.getTransitCounts?.() || 0;
-    const total = soc.total + crowd + transit;
+    const total = soc.total + crowd + transit + garden;
     if (!total) return false;
     console.info(
       `[NPC ROSTER] map: city, total: ${total}, restaurant: ${soc.restaurant}, home: ${soc.home}, work_gidc_market: ${soc.work_gidc_market}, beach_sea: ${soc.beach_sea}, walking_chatting: ${soc.walking_chatting}, transit: ${transit}, jungle_roles: 0`
@@ -1114,7 +1088,6 @@ class BharatDriveGame {
             this.physics = new VehiclePhysics(this.personalSpec);
             this.spawnVehicleMesh(this.personalSpec);
           }
-          this.police?.clearAll?.();
           this.setWaypoint?.(null);
 
           // Turn off Vyara City debug wireframes if active
@@ -1278,8 +1251,12 @@ class BharatDriveGame {
       dhabaW: { x: -192, z: -38, yaw: -Math.PI * 0.5 },
       petrol: { x: 40, z: -222, yaw: Math.PI },
       ghat: { x: -302, z: -156, yaw: Math.PI * 0.5 },     // Saputara Valley Viewpoint overlooking Vyara!
+      garden: { x: 288, z: 74, yaw: Math.PI * 0.5 },      // Facing straight East down Flower Blvd into Ful Baug archway!
+      gam: { x: 234, z: 206, yaw: 0.45 },                 // Peaceful Gam Safe House courtyard
+      river: { x: -34, z: 248, yaw: 0 },                  // Vyara River Front Ghat
+      ring: { x: 185, z: 342, yaw: Math.PI * 0.5 },       // Grand Outer Ring South Straight facing East!
     };
-    const spot = safeSpots[dest.id] || { x: dest.x, z: dest.z, yaw: 0 };
+    const spot = safeSpots[dest.id] || { x: dest.x, z: dest.z, yaw: dest.yaw ?? 0 };
     if (this.player.active) {
       this.player.enterCar();
       this.hud.setOnFootMode(false);
@@ -1338,6 +1315,25 @@ class BharatDriveGame {
     this.hud.setCameraLabel(CAMERA_MODES[this.cameraModeIdx]);
     this.snapCamera();
     this.hud.showBanner('LIVE ELECTRIC TRAIN', msgSub, 'is-escaped', 2800);
+  }
+
+  handleShortcut(id) {
+    this.clearWaterDamageState();
+    if (this.inGarage) this.closeGarage();
+    const spots = {
+      garden: { x: 304, z: 74, title: 'VYARA FLOWER GARDEN', sub: 'Ful Baug • Fountain, Swings & Gazebos' },
+      beach: { x: 0, z: -274, title: 'SEA BEACH COAST', sub: 'Golden Sand • Palms & Waves' },
+      gam: { x: 234, z: 206, title: 'PEACEFUL GAM (HOME)', sub: 'Village Safe House • Rest & Save' },
+      market: { x: 102, z: -84, title: 'VYARA MARKET', sub: 'Surti & DNC Bazar • Busy Shops' },
+      toll: { x: 176.2, z: -8, title: 'NH-53 TOLL PLAZA', sub: 'Highway Gates & Traffic' },
+      ghat: { x: -298, z: -158, title: 'HILLTOP VIEWPOINT', sub: 'Saputara Ghat Valley Panorama' },
+      river: { x: -34, z: 248, title: 'VYARA RIVER FRONT', sub: 'Swami Vivekanand Ghat & Bridge' },
+      ring: { x: 185, z: 342, title: 'GRAND OUTER RING', sub: 'Scenic Expanded Valley Highway' },
+    };
+    const sp = spots[id];
+    if (!sp) return;
+    this.teleportTo({ id, x: sp.x, z: sp.z });
+    this.hud.showBanner(sp.title, sp.sub, 'is-escaped', 2400);
   }
 
   goToGidc() {
@@ -1699,7 +1695,7 @@ class BharatDriveGame {
     if (this.obstacleBumpCooldown > 0) this.obstacleBumpCooldown = Math.max(0, this.obstacleBumpCooldown - dt);
     if (this.mapPortalCooldown > 0) this.mapPortalCooldown = Math.max(0, this.mapPortalCooldown - dt);
     const rainFactor = this.world.rainFactor || 0;
-    const isBusted = !!this.police?.bustedActive;
+    const isBusted = false;
     const lockDrive = isBusted || this.inGarage;
     const activeInput = lockDrive ? { gas: false, brake: false, left: false, right: false, handbrake: true, horn: false, sprint: false, jump: false } : this.input.state;
     let prevCarX = this.physics.x;
@@ -1869,22 +1865,6 @@ class BharatDriveGame {
         });
       }
 
-      // GTA 5-Style Indian Police Jeep Pursuit AI (1–3 Stars, 15s Escape, 4s Pinned Busted, solid traffic/world collisions!)
-      const policeTarget = this.player.active ? this.player : this.physics;
-      this.police.update(
-        dt,
-        policeTarget,
-        this.world.nightFactor,
-        (hit) => this.applyCrashDamage(hit, false),
-        () => this.handleBusted(),
-        () => {
-          this.sound.playEscapeChime();
-          this.hud.showBanner('ESCAPED!', 'Lost Gujarat Police pursuit', 'is-escaped', 2500);
-        },
-        this.traffic,
-        this.world.collisionWorld
-      );
-
       // Check if player is inside either Auto Repair Shop drive-in bay or at Village Safe House door!
       this.nearRepairBay = false;
       const fxCheck = this.player.active ? this.player.x : this.physics.x;
@@ -1914,7 +1894,10 @@ class BharatDriveGame {
       }
       this.missions?.update(dt, focusPos, this.player.active ? 0 : this.physics.speed, this.player.active);
       this.world.update(dt, focusPos, !this.player.active, this.inGarage, this.sound);
-      const socialLabels = this.livingHumans?.labelsEnabled ? this.world?.socialNpcs?.getLabelCandidates?.(focusPos) : null;
+      let socialLabels = this.livingHumans?.labelsEnabled ? (this.world?.socialNpcs?.getLabelCandidates?.(focusPos) || []) : null;
+      if (socialLabels && this.world?.flowerGarden) {
+        socialLabels = socialLabels.concat(this.world.flowerGarden.getLabelCandidates(focusPos));
+      }
       this.livingHumans?.update(dt, focusPos, this.physics, this.world.railwaySystem, this.camera, socialLabels);
       if (!this._pendingRosterLogDone && this._pendingRosterLogMap === 'city' && this.world?.socialNpcs?.ready && this.livingHumans?.ready) {
         this._pendingRosterLogDone = true;
@@ -1976,8 +1959,8 @@ class BharatDriveGame {
       playerSpeed: this.player.active ? Math.abs(this.player.speed) : 0,
       playerGrounded: this.player.grounded,
       playerRunning: !!(activeInput.sprint || activeInput.handbrake),
-      policeStars: this.police.stars,
-      policeDist: this.police.nearestDist,
+      policeStars: 0,
+      policeDist: Infinity,
     });
     // Update floating 3D GPS Direction Arrow above player car/character
     const missionTgt = this.missions?.getActiveTarget?.();
@@ -1999,7 +1982,7 @@ class BharatDriveGame {
       }
     }
 
-    this.hud.update(this.physics, this.player, this.traffic, this.damageState.total, this.nearRepairBay, this.nearbyEnterTarget, this.police, this.missions, this.nearSafeHouse, this.world.railwaySystem);
+    this.hud.update(this.physics, this.player, this.traffic, this.damageState.total, this.nearRepairBay, this.nearbyEnterTarget, null, this.missions, this.nearSafeHouse, this.world.railwaySystem);
 
     this.renderer.render(this.scene, this.camera);
   }

@@ -1,6 +1,6 @@
 // Minimalist Cockpit HUD, SVG Tachometer, Mini-Map, Interactive Full-Screen "Where to Go" Map & GPS Banner
 import { VEHICLES, WORLD_CONFIG, MAP_DESTINATIONS, STUNT_RAMPS } from './config.js';
-import { SMOOTH_DIRT_MAIN, SMOOTH_DIRT_SPUR, SMOOTH_GHAT_ROAD, SMOOTH_RIVER, SMOOTH_GAM_ROAD, SMOOTH_BEACH_CONN, SMOOTH_BEACH_BLVD } from './terrain.js';
+import { SMOOTH_DIRT_MAIN, SMOOTH_DIRT_SPUR, SMOOTH_GHAT_ROAD, SMOOTH_RIVER, SMOOTH_GAM_ROAD, SMOOTH_BEACH_CONN, SMOOTH_BEACH_BLVD, SMOOTH_GARDEN_ROAD, SMOOTH_OUTER_RING } from './terrain.js';
 import { MISSIONS, formatINR } from './missions.js';
 import { computeGpsRoute, getGpsSteerTarget, getRouteDistance, formatGpsDistance } from './gps.js';
 import { GARAGE_CATEGORIES, GARAGE_ITEMS, getGarageItem, makeItemKey } from './garageConfig.js';
@@ -123,8 +123,8 @@ export class HudManager {
 
   getMapConverter(sz) {
     return (wx, wz) => ({
-      mx: sz * 0.5 + (wx / 390) * (sz * 0.44),
-      my: sz * 0.5 + (wz / 390) * (sz * 0.44),
+      mx: sz * 0.5 + (wx / 445) * (sz * 0.44),
+      my: sz * 0.5 + (wz / 445) * (sz * 0.44),
     });
   }
 
@@ -179,7 +179,7 @@ export class HudManager {
     // Coastal Highway Connector & Palm-Lined Boulevard
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.92)';
     ctx.lineWidth = 2.8 * scale;
-    [SMOOTH_BEACH_CONN, SMOOTH_BEACH_BLVD].forEach((road) => {
+    [SMOOTH_BEACH_CONN, SMOOTH_BEACH_BLVD, SMOOTH_GARDEN_ROAD, SMOOTH_OUTER_RING].forEach((road) => {
       ctx.beginPath();
       road.forEach((p, i) => {
         const m = toMap(p.x, p.z);
@@ -227,6 +227,9 @@ export class HudManager {
     drawPad(WORLD_CONFIG.landmarks.city.x, WORLD_CONFIG.landmarks.city.z, 22, 16, 'rgba(168, 85, 247, 0.48)');
     drawPad(WORLD_CONFIG.landmarks.busStand.x, WORLD_CONFIG.landmarks.busStand.z, 10, 10, 'rgba(239, 68, 68, 0.42)');
     drawPad(WORLD_CONFIG.landmarks.vyaraFort.x, WORLD_CONFIG.landmarks.vyaraFort.z, 12, 10, 'rgba(217, 119, 6, 0.46)');
+    if (WORLD_CONFIG.landmarks.flowerGarden) {
+      drawPad(WORLD_CONFIG.landmarks.flowerGarden.x, WORLD_CONFIG.landmarks.flowerGarden.z, 26, 26, 'rgba(236, 72, 153, 0.52)');
+    }
 
     // Peaceful Gam Irrigation Canal (light blue narrow stream!)
     ctx.strokeStyle = 'rgba(56, 189, 248, 0.8)';
@@ -600,8 +603,8 @@ export class HudManager {
         this.callbacks.onSetWaypoint(best);
       } else {
         // Inverse map projection -> world (wx, wz)
-        const wx = ((cx - 220) / (440 * 0.44)) * 390;
-        const wz = ((cy - 220) / (440 * 0.44)) * 390;
+        const wx = ((cx - 220) / (440 * 0.44)) * 445;
+        const wz = ((cy - 220) / (440 * 0.44)) * 445;
         const maxB = WORLD_CONFIG.halfSize - 55;
         const cxW = Math.max(-maxB, Math.min(maxB, wx));
         const czW = Math.max(-maxB, Math.min(maxB, wz));
@@ -693,8 +696,12 @@ export class HudManager {
     this.weatherBtn?.addEventListener('click', () => this.callbacks.onToggleWeather?.());
     document.getElementById('btn-qual')?.addEventListener('click', () => this.callbacks.onToggleQuality());
     this.soundBtn?.addEventListener('click', () => this.callbacks.onToggleMute());
-    document.getElementById('btn-police-toggle')?.addEventListener('click', () => this.callbacks.onTogglePolice?.());
-    document.getElementById('btn-clear-wanted')?.addEventListener('click', () => this.callbacks.onClearWanted?.());
+    ['garden', 'beach', 'gam', 'market', 'toll', 'ghat', 'river', 'ring'].forEach((id) => {
+      document.getElementById(`btn-sc-${id}`)?.addEventListener('click', () => {
+        this.callbacks.onShortcut?.(id);
+        this.closeMenuDrawer?.();
+      });
+    });
     document.getElementById('btn-reset')?.addEventListener('click', () => this.callbacks.onResetCar());
 
     // Mobile-friendly Fullscreen toggle (hides browser bar & requests landscape lock on Android/Chrome)
@@ -852,6 +859,8 @@ export class HudManager {
       village: 'G',
       fort: 'K',
       statue: 'O',
+      flowerGarden: '✿',
+      outerRing: 'O',
       ghat: '▲',
     };
     return map[id] || '•';
@@ -865,7 +874,7 @@ export class HudManager {
     const jgGrp = document.getElementById('jungle-teleport-group');
     if (jgGrp) jgGrp.style.display = mapId === 'jungle' ? 'flex' : 'none';
     // Toggle Vyara-only quick jump buttons cleanly (Worker Labels stays available on BOTH maps!)
-    ['btn-go-garage', 'btn-watch-train', 'btn-go-gidc', 'btn-watch-metro-bridge', 'btn-traffic-density', 'btn-police-toggle', 'btn-clear-wanted'].forEach((id) => {
+    ['vyara-shortcuts-group', 'btn-go-garage', 'btn-watch-train', 'btn-go-gidc', 'btn-watch-metro-bridge', 'btn-traffic-density'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.style.display = mapId === 'jungle' ? 'none' : '';
     });
@@ -1025,7 +1034,7 @@ export class HudManager {
     const half = sz * 0.5;
     const baseSz = this.radarBaseSize;
     const zoom = 2.05; // Tight GTA-style street/highway radar zoom around the player!
-    const baseScale = (baseSz * 0.44) / 390; // px per world meter in staticRadar
+    const baseScale = (baseSz * 0.44) / 445; // px per world meter in staticRadar
     const pxPerMeter = baseScale * zoom;
 
     ctx.clearRect(0, 0, sz, sz);
@@ -1385,7 +1394,7 @@ export class HudManager {
     }
 
     // Flashing Red/Blue Police Jeep blips (clamped to radar edge so player sees approach direction!)
-    if (police && police.stars > 0 && police.units) {
+    if (false && police && police.stars > 0 && police.units) {
       const redFlash = Math.sin(performance.now() * 0.015) >= 0;
       for (let i = 0; i < police.units.length; i++) {
         const pu = police.units[i];
@@ -1948,31 +1957,13 @@ export class HudManager {
     btn?.classList.toggle('is-police-on', !!enabled);
   }
 
-  updatePoliceHud(police) {
-    const stars = police ? police.stars : 0;
-    const isWanted = stars > 0;
-    this.wantedHudEl?.classList.toggle('is-active', isWanted);
-    this.wantedHudEl?.classList.toggle('is-evading', !!(isWanted && police.evading));
-    this.minimapWrapEl?.classList.toggle('is-wanted', isWanted && !police.evading);
-
+  updatePoliceHud() {
+    this.wantedHudEl?.classList.remove('is-active', 'is-evading');
+    this.minimapWrapEl?.classList.remove('is-wanted');
     for (let i = 0; i < this.wantedStarEls.length; i++) {
-      this.wantedStarEls[i].classList.toggle('is-lit', i < stars);
+      this.wantedStarEls[i].classList.remove('is-lit');
     }
-
-    if (this.wantedStatusEl) {
-      if (isWanted && police.bustedTimer > 0.15) {
-        const pct = Math.min(100, Math.round((police.bustedTimer / police.bustedDuration) * 100));
-        this.wantedStatusEl.textContent = `BUSTING ${pct}%`;
-        this.wantedStatusEl.classList.add('is-visible');
-        this.wantedStatusEl.classList.remove('is-evading');
-      } else if (isWanted && police.evading) {
-        const rem = Math.max(1, Math.ceil(police.escapeDuration - police.escapeTimer));
-        this.wantedStatusEl.textContent = `EVADING ${rem}s`;
-        this.wantedStatusEl.classList.add('is-visible', 'is-evading');
-      } else {
-        this.wantedStatusEl.classList.remove('is-visible', 'is-evading');
-      }
-    }
+    this.wantedStatusEl?.classList.remove('is-visible', 'is-evading');
   }
 
   setEnterPrompt(visible, label = '') {

@@ -229,6 +229,33 @@ export const SMOOTH_GAM_ROAD = buildSmoothPolyline(GAM_ROAD_POINTS, 6);
 export const SMOOTH_BEACH_CONN = buildSmoothPolyline(BEACH_CONN_POINTS, 4);
 export const SMOOTH_BEACH_BLVD = buildSmoothPolyline(BEACH_BLVD_POINTS, 6);
 
+// Flower-lined scenic boulevard branching straight East off NH-53 (180,74) -> Vyara Flower Garden (315,74)
+export const GARDEN_ROAD_POINTS = [
+  { x: 180, z: 74 },
+  { x: 242, z: 74 },
+  { x: 306, z: 74 },
+  { x: 318, z: 74 },
+];
+export const SMOOTH_GARDEN_ROAD = buildSmoothPolyline(GARDEN_ROAD_POINTS, 5);
+
+// Grand Outer Ring Scenic Highway looping around the expanded valley (clear of river, rail, metro, gam & GIDC!)
+export const OUTER_RING_POINTS = [
+  { x: 306, z: 74 },
+  { x: 342, z: 148 },
+  { x: 368, z: 248 },
+  { x: 342, z: 322 },
+  { x: 205, z: 344 },
+  { x: 12, z: 350 },
+  { x: -195, z: 342 },
+  { x: -332, z: 274 },
+  { x: -368, z: 148 },
+  { x: -366, z: 20 },
+  { x: -338, z: -138 },
+  { x: -242, z: -206 },
+  { x: -175, z: -196 },
+];
+export const SMOOTH_OUTER_RING = buildSmoothPolyline(OUTER_RING_POINTS, 7);
+
 // Winding Indian River (Nadi) flowing between Peaceful Gam & Vyara City underneath Nadi Pul Gam (198,168), Rail Bridge (54,168), & NH-53 Pull (12,210)!
 export const RIVER_POINTS = [
   { x: 232, z: 138 },
@@ -279,16 +306,16 @@ function getNaturalGroundHeight(x, z) {
     h = h * (1 - cBlend) + (-0.95) * cBlend;
   }
 
-  // Surrounding Western Ghats mountain ring so player always sees dramatic hills (opened North for Sea Beach bay!)
-  const edgeDist = Math.max(Math.abs(x) - 245, Math.abs(z) - 265, 0);
+  // Expanded Western Ghats mountain ring pushed outward for a 2.4x larger playable valley!
+  const edgeDist = Math.max(Math.abs(x) - 435, Math.abs(z) - 415, 0);
   if (edgeDist > 0) {
-    const hillWave = 0.62 + 0.38 * valueNoise(x * 0.0085 + 3.1, z * 0.0085 - 2.4);
-    const ridge = smoothstep(0, 185, edgeDist) * (46 + 44 * hillWave) * (0.65 + 0.55 * n);
-    // Keep wide crescent bay open to the Arabian Sea along the North coast (headlands frame X = ±175..235)
+    const hillWave = 0.62 + 0.38 * valueNoise(x * 0.0068 + 3.1, z * 0.0068 - 2.4);
+    const ridge = smoothstep(0, 240, edgeDist) * (58 + 52 * hillWave) * (0.65 + 0.55 * n);
+    // Keep wide crescent bay open to the Arabian Sea along the North coast
     let bayOpen = 0;
     if (z < -235) {
       const zOpen = smoothstep(-235, -268, z);
-      const xMask = 1 - smoothstep(145, 225, Math.abs(x));
+      const xMask = 1 - smoothstep(145, 235, Math.abs(x));
       bayOpen = zOpen * xMask;
     }
     h += ridge * (1 - bayOpen);
@@ -308,6 +335,8 @@ export function sampleSurface(x, z, includeRamps = true) {
   const gamRoad = samplePolyline(SMOOTH_GAM_ROAD, x, z);
   const beachConn = samplePolyline(SMOOTH_BEACH_CONN, x, z);
   const beachBlvd = samplePolyline(SMOOTH_BEACH_BLVD, x, z);
+  const gardenRoad = samplePolyline(SMOOTH_GARDEN_ROAD, x, z);
+  const outerRing = samplePolyline(SMOOTH_OUTER_RING, x, z);
   const beachRoadDist = Math.min(beachConn.dist, beachBlvd.dist);
   const dirtDist = Math.min(dirtMain.dist, dirtSpur.dist, gamRoad.dist);
   const ghat = samplePolyline(SMOOTH_GHAT_ROAD, x, z);
@@ -559,8 +588,33 @@ export function sampleSurface(x, z, includeRamps = true) {
     }
   }
 
-  // Combine highway, town roads, Chowk, rail track, Saputara Ghat, peaceful Gam & Sea Beach road distances so props never spawn on lanes/tracks!
+  // Flower-lined Garden Boulevard (180,74 -> 318,74) & Grand Outer Ring Scenic Highway
+  const grBlendDist = gardenRoad.dist;
+  if (grBlendDist < 12.0) {
+    const gBlend = 1 - smoothstep(5.4, 12.0, grBlendDist);
+    h = h * (1 - gBlend) + 0.56 * gBlend;
+    if (grBlendDist <= 5.4 && hw.dist > halfWidth + 0.6) surface = 'asphalt';
+    else if (grBlendDist <= 7.8 && surface === 'grass') surface = 'dirt';
+  }
+  const orDist = outerRing.dist;
+  if (orDist < 13.5) {
+    const oBlend = 1 - smoothstep(6.2, 13.5, orDist);
+    h = h * (1 - oBlend) + 0.62 * oBlend;
+    if (orDist <= 6.2 && hw.dist > halfWidth + 0.6) surface = 'asphalt';
+    else if (orDist <= 8.6 && surface === 'grass') surface = 'dirt';
+  }
+  // Flat manicured Vyara Flower Garden (Ful Baug) pad (358, 74, 88m x 88m)
+  const fg = WORLD_CONFIG.landmarks.flowerGarden;
+  const fgPadDist = Math.max(Math.abs(x - fg.x), Math.abs(z - fg.z));
+  if (fgPadDist < 54) {
+    const fBlend = 1 - smoothstep(42, 54, fgPadDist);
+    h = h * (1 - fBlend) + 0.56 * fBlend;
+    if (fgPadDist < 42) surface = 'grass';
+  }
+
+  // Combine highway, town roads, Chowk, rail track, Saputara Ghat, peaceful Gam, Sea Beach, Garden & Outer Ring distances so props never spawn on lanes/tracks!
   const railDist = getRailDist(x, z);
+  const fgExclude = Math.max(0, fgPadDist - 40);
   return {
     height: h,
     surface,
@@ -571,6 +625,9 @@ export function sampleSurface(x, z, includeRamps = true) {
       ghat.dist + 2.6,
       gamRoad.dist + 4.0,
       beachRoadDist + 1.8,
+      grBlendDist + 3.2,
+      orDist + 2.4,
+      fgExclude,
       townRoadDist + (9.0 - townHalfW),
       Math.max(0, cwDist - cw.outerRadius + 4.0),
       railDist + 4.2
@@ -579,6 +636,8 @@ export function sampleSurface(x, z, includeRamps = true) {
     ghatDist: ghat.dist,
     gamDist: gamRoad.dist,
     beachRoadDist,
+    gardenRoadDist: grBlendDist,
+    outerRingDist: orDist,
     townRoadDist,
     railDist,
     onChowk: cwDist <= cw.outerRadius + 1.2,

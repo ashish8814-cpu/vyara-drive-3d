@@ -119,6 +119,99 @@ export const MISSIONS = [
       { label: 'Checkpoint 8/8 — Dirt Sprint Finish!', short: 'FINISH', x: 48.1, z: -47.3, radius: 14.0 },
     ],
   },
+  {
+    id: 'garden',
+    name: 'Flower Garden Scenic Tour',
+    shortName: 'Garden',
+    vehicleLabel: 'Any Vehicle',
+    requiredType: 'any',
+    icon: 'F',
+    colorHex: 0xec4899,
+    colorCss: '#ec4899',
+    start: { x: 232.0, z: 74.0, yaw: Math.PI * 0.5 }, // Start cleanly on Flower Blvd away from Dhaba & Cargo marker!
+    spawnCar: { x: 232.0, z: 74.0, yaw: Math.PI * 0.5 },
+    triggerRadius: 8.6,
+    reward: 1800,
+    timeLimit: 180,
+    timeBonusPerSec: 6,
+    maxTimeBonus: 600,
+    stops: [
+      { label: 'Drive down Flower Blvd to Ful Baug Gate', short: 'Garden Arch', x: 306.0, z: 74.0, radius: 13.0, toast: 'Welcome to Vyara Flower Garden!' },
+      { label: 'Visit Peaceful Gam Village Well', short: 'Gam Well', x: 242.0, z: 196.0, radius: 13.0, toast: 'Peaceful Gam!' },
+      { label: 'Pass Vyara Lake (Talav)', short: 'Talav', x: 12.0, z: 14.0, radius: 14.0, toast: 'Scenic Lake!' },
+      { label: 'Cruise Sea Beach Boulevard', short: 'Sea Beach', x: -12.0, z: -274.0, radius: 13.5, toast: 'Ocean Breeze!' },
+      { label: 'Return to Flower Garden Plaza!', short: 'FINISH', x: 306.0, z: 74.0, radius: 14.0 },
+    ],
+  },
+  {
+    id: 'outerRing',
+    name: 'Grand Outer Ring Cruise',
+    shortName: 'Ring Rd',
+    vehicleLabel: 'Sports / SUV',
+    requiredType: 'any',
+    icon: 'O',
+    colorHex: 0x8b5cf6,
+    colorCss: '#8b5cf6',
+    start: { x: 330.0, z: 122.0, yaw: 0.4 }, // East side heading South onto the new giant Outer Ring!
+    spawnCar: { x: 330.0, z: 122.0, yaw: 0.4 },
+    triggerRadius: 9.0,
+    reward: 3500,
+    timeLimit: 155,
+    timeBonusPerSec: 12,
+    maxTimeBonus: 1200,
+    stops: [
+      { label: 'Ring CP 1/6 — SE Valley', short: 'Ring 1', x: 368.0, z: 248.0, radius: 14.0 },
+      { label: 'Ring CP 2/6 — South Grand Straight', short: 'Ring 2', x: 185.0, z: 344.0, radius: 14.0 },
+      { label: 'Ring CP 3/6 — South River Bypass', short: 'Ring 3', x: -20.0, z: 350.0, radius: 14.0 },
+      { label: 'Ring CP 4/6 — SW Mountain Sweep', short: 'Ring 4', x: -332.0, z: 274.0, radius: 14.0 },
+      { label: 'Ring CP 5/6 — West Valley Road', short: 'Ring 5', x: -366.0, z: 20.0, radius: 14.0 },
+      { label: 'Ring CP 6/6 — NW Foothills Finish!', short: 'FINISH', x: -242.0, z: -206.0, radius: 15.0 },
+    ],
+  },
+  {
+    id: 'milk',
+    name: 'Village Fresh Milk Delivery',
+    shortName: 'Milk',
+    vehicleLabel: 'Any Vehicle',
+    requiredType: 'any',
+    icon: 'M',
+    colorHex: 0x22c55e,
+    colorCss: '#22c55e',
+    start: { x: 234.0, z: 204.0, yaw: Math.PI }, // Outside Peaceful Gam Safe House yard
+    spawnCar: { x: 234.0, z: 204.0, yaw: Math.PI },
+    triggerRadius: 8.6,
+    reward: 2200,
+    timeLimit: 165,
+    stops: [
+      { label: 'Drop Milk 1/4 — Vyara Dhaba', short: 'Dhaba', x: 196.0, z: 94.0, radius: 13.0, toast: 'Delivered to Dhaba!' },
+      { label: 'Drop Milk 2/4 — Flower Garden Kiosk', short: 'Garden', x: 306.0, z: 74.0, radius: 13.5, toast: 'Delivered to Ful Baug!' },
+      { label: 'Drop Milk 3/4 — Surti Market', short: 'Market', x: 102.0, z: -86.0, radius: 13.5, toast: 'Delivered to Market!' },
+      { label: 'Drop Milk 4/4 — Custom Garage!', short: 'FINISH', x: 156.0, z: -90.0, radius: 13.0 },
+    ],
+  },
+  {
+    id: 'coastal',
+    name: 'Sea Beach Sunset Sprint',
+    shortName: 'Beach',
+    vehicleLabel: 'Any Vehicle',
+    requiredType: 'any',
+    icon: 'S',
+    colorHex: 0x0ea5e9,
+    colorCss: '#0ea5e9',
+    start: { x: -108.0, z: -274.0, yaw: Math.PI * 0.5 }, // West end of Sea Beach Boulevard
+    spawnCar: { x: -108.0, z: -274.0, yaw: Math.PI * 0.5 },
+    triggerRadius: 8.8,
+    reward: 2400,
+    timeLimit: 85,
+    timeBonusPerSec: 15,
+    maxTimeBonus: 800,
+    stops: [
+      { label: 'Coast CP 1/4 — Beach Mid-Shore', short: 'Shore', x: -12.0, z: -274.0, radius: 13.0 },
+      { label: 'Coast CP 2/4 — East Palms', short: 'Palms', x: 110.0, z: -274.0, radius: 13.5 },
+      { label: 'Coast CP 3/4 — Fuel Station Hwy', short: 'Fuel', x: 40.0, z: -210.0, radius: 13.5 },
+      { label: 'Coast CP 4/4 — GIDC Main Gate!', short: 'FINISH', x: 238.0, z: -48.0, radius: 14.5 },
+    ],
+  },
 ];
 
 function makeBadgeSprite(letter, colorCss, subLabel = '') {
@@ -149,7 +242,7 @@ function makeBadgeSprite(letter, colorCss, subLabel = '') {
 
   const tex = new THREE.CanvasTexture(c);
   if (tex && 'colorSpace' in tex) tex.colorSpace = THREE.SRGBColorSpace;
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true });
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true, depthWrite: false, alphaTest: 0.06 });
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(3.6, 3.6, 1);
   return sprite;
@@ -324,7 +417,7 @@ export class MissionSystem {
     this.destMarker.group.visible = true;
 
     const nextStop = mission.stops[stopIndex + 1];
-    if (nextStop && mission.id === 'race') {
+    if (nextStop && mission.stops.length > 2) {
       const ngy = sampleHeight(nextStop.x, nextStop.z, false);
       this.previewMarker.group.position.set(nextStop.x, ngy, nextStop.z);
       const ns = Math.max(0.6, nextStop.radius / 8.2);

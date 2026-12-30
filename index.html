@@ -68,6 +68,19 @@
               <button id="btn-jg-watchtower" class="hud-btn" type="button"><span>Mid-Hill Watchtower</span></button>
               <button id="btn-jg-summit" class="hud-btn" type="button"><span>Summit Viewpoint (Top)</span></button>
             </div>
+            <div id="vyara-shortcuts-group" class="menu-shortcuts-wrap">
+              <div class="menu-section-label">Quick Shortcuts</div>
+              <div class="menu-shortcuts-grid">
+                <button id="btn-sc-garden" class="hud-btn menu-shortcut-btn is-garden-sc" type="button"><span>Flower Garden</span></button>
+                <button id="btn-sc-beach" class="hud-btn menu-shortcut-btn" type="button"><span>Sea Beach</span></button>
+                <button id="btn-sc-gam" class="hud-btn menu-shortcut-btn" type="button"><span>Village Home</span></button>
+                <button id="btn-sc-market" class="hud-btn menu-shortcut-btn" type="button"><span>Market</span></button>
+                <button id="btn-sc-toll" class="hud-btn menu-shortcut-btn" type="button"><span>Toll Plaza</span></button>
+                <button id="btn-sc-ghat" class="hud-btn menu-shortcut-btn" type="button"><span>Hilltop View</span></button>
+                <button id="btn-sc-river" class="hud-btn menu-shortcut-btn" type="button"><span>River Front</span></button>
+                <button id="btn-sc-ring" class="hud-btn menu-shortcut-btn" type="button"><span>Outer Ring</span></button>
+              </div>
+            </div>
             <button id="btn-go-garage" class="hud-btn is-garage-menu" type="button" title="Teleport into Vyara Custom Garage">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
               <span>Go to Garage</span>
@@ -120,12 +133,6 @@
               <svg id="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
               <svg id="icon-sound-off" style="display:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
               <span id="btn-sound-label">SFX</span>
-            </button>
-            <button id="btn-police-toggle" class="hud-btn is-police-on" type="button" title="Toggle Police Chases ON / OFF">
-              <span id="btn-police-label">Police: ON</span>
-            </button>
-            <button id="btn-clear-wanted" class="hud-btn" type="button" title="Clear active Wanted Stars immediately">
-              <span>Clear Wanted</span>
             </button>
             <button id="btn-reset" class="hud-btn" type="button" title="Reset to road (R)">
               <span>↺ Reset</span>
@@ -213,23 +220,7 @@
     <span id="oxygen-pct" class="oxygen-pct">100%</span>
   </div>
 
-  <!-- GTA-Style Top-Right Wanted Stars (1–3 Flashing Stars) -->
-  <div id="wanted-hud" class="wanted-hud" aria-live="polite" aria-label="Wanted Level">
-    <div id="wanted-stars" class="wanted-stars">
-      <span class="wanted-star" data-star="1">★</span>
-      <span class="wanted-star" data-star="2">★</span>
-      <span class="wanted-star" data-star="3">★</span>
-    </div>
-    <div id="wanted-status" class="wanted-status">EVADING 15s</div>
-  </div>
-
-  <!-- Full-Screen GTA-Style BUSTED Overlay -->
-  <div id="busted-overlay" class="busted-overlay" aria-live="assertive">
-    <div class="busted-stamp">BUSTED</div>
-    <div class="busted-sub">Arrested by Gujarat Police • Respawning on Vyara NH-53…</div>
-  </div>
-
-  <!-- Celebratory Stunt Jump / Escaped Popup -->
+  <!-- Celebratory Stunt Jump / Mission Popup -->
   <div id="stunt-popup" class="stunt-popup" aria-live="polite">
     <div id="stunt-title" class="stunt-title">STUNT JUMP!</div>
     <div id="stunt-sub" class="stunt-sub">+1.2s Air Time • +26% NOS</div>
