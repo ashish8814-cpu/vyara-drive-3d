@@ -259,6 +259,63 @@ export class JungleHumanManager {
       });
     });
 
+    // 5. Fill EVERY bend, lay-by & overlook across Jungle Hill Sanctuary (26+ extra working NPCs!)
+    const samples = this.map.roadSamples || [];
+    if (samples.length > 10) {
+      const bendFracs = [0.04, 0.10, 0.17, 0.24, 0.31, 0.39, 0.46, 0.54, 0.62, 0.70, 0.78, 0.86, 0.93];
+      const bendJobs = [
+        { name: 'Forest Guard', label: 'Trail Safety', mode: 'guard_wave', hat: 'ranger_hat', tint: RANGER_TINT },
+        { name: 'Leaf Sweeper', label: 'Clearing Ghat Rd', mode: 'sweep', prop: 'sweep', tint: 0xf97316 },
+        { name: 'Botanist Maya', label: 'Tree Inspection', mode: 'inspect', tint: 0x16a34a },
+        { name: 'Wildlife Scout', label: 'Spotting Deer', mode: 'binoculars', prop: 'binoculars', hat: 'ranger_hat', tint: RANGER_TINT },
+        { name: 'Nature Photo', label: 'Forest Photo', mode: 'photo', prop: 'photo', tint: 0x38bdf8 },
+        { name: 'Supply Worker', label: 'Carrying Crates', mode: 'carry', prop: 'carry', tint: 0x0f766e },
+        { name: 'Chai Tapri', label: 'Ghat Tea Stall', mode: 'cook_chai', tint: 0xeab308 },
+      ];
+      bendFracs.forEach((frac, idx) => {
+        const sp = samples[Math.min(samples.length - 1, Math.floor(frac * samples.length))];
+        if (!sp) return;
+        const side = idx % 2 === 0 ? 1 : -1;
+        const off = sp.halfWidth + 2.75;
+        const jb = bendJobs[idx % bendJobs.length];
+        this._addNpc(template, {
+          name: `${jb.name} ${idx + 1}`, place: `Ghat Curve ${idx + 1}`, activityLabel: jb.label,
+          behavior: 'work', workMode: jb.mode, prop: jb.prop, hat: jb.hat, tint: jb.tint,
+          x: sp.x + sp.rx * side * off, z: sp.z + sp.rz * side * off,
+          rotY: Math.atan2(-sp.rx * side, -sp.rz * side), priority: 1,
+        });
+      });
+    }
+    // Extra Base Checkpost, Zarnu Pul, Watchtower & Summit crowd so zero landmarks feel sparse!
+    if (base) {
+      this._addNpc(template, { name: 'Ticket Clerk', place: 'Base Checkpost', activityLabel: 'Entry Pass', behavior: 'work', workMode: 'shop_bargain', tint: 0x0284c7, x: base.x + base.rx * (base.halfWidth + 2.8), z: base.z + base.rz * (base.halfWidth + 2.8), rotY: Math.atan2(-base.rx, -base.rz), priority: 1 });
+      this._addNpc(template, { name: 'Trekker Dev', place: 'Base Checkpost', activityLabel: 'Chatting', behavior: 'chatting', bubble: true, x: base.x + base.rx * (base.halfWidth + 4.4), z: base.z + base.rz * (base.halfWidth + 4.4) - 0.7, rotY: 0, priority: 1 });
+      this._addNpc(template, { name: 'Trekker Riya', place: 'Base Checkpost', activityLabel: 'Chatting', behavior: 'chatting', x: base.x + base.rx * (base.halfWidth + 4.4), z: base.z + base.rz * (base.halfWidth + 4.4) + 0.7, rotY: Math.PI, priority: 1 });
+    }
+    if (wf) {
+      const pOff = wf.halfWidth + 3.2;
+      this._addNpc(template, { name: 'Guide Babu', place: 'Zarnu Pul', activityLabel: 'Pointing Waterfall', behavior: 'work', workMode: 'guard_wave', hat: 'ranger_hat', tint: RANGER_TINT, x: wf.x - wf.rx * pOff, z: wf.z - wf.rz * pOff + 1.8, rotY: Math.atan2(wf.rx, wf.rz), priority: 1 });
+      this._addNpc(template, { name: 'Bhutta Seller', place: 'Zarnu Pul', activityLabel: 'Roasting Bhutta', behavior: 'work', workMode: 'cook_chai', tint: 0xf97316, x: wf.x + wf.rx * pOff + wf.tx * 2.8, z: wf.z + wf.rz * pOff + wf.tz * 2.8, rotY: Math.atan2(-wf.rx, -wf.rz), priority: 1 });
+      this._addNpc(template, { name: 'Tourist Anuj', place: 'Zarnu Pul', activityLabel: 'Binoculars', behavior: 'work', workMode: 'binoculars', prop: 'binoculars', x: wf.x + wf.rx * pOff - wf.tx * 4.2, z: wf.z + wf.rz * pOff - wf.tz * 4.2, rotY: Math.atan2(-wf.rx, -wf.rz), priority: 1 });
+    }
+    if (wt) {
+      this._addNpc(template, { name: 'Chai Uncle', place: 'Watchtower Pullout', activityLabel: 'Hot Tea', behavior: 'work', workMode: 'cook_chai', tint: 0xf97316, x: wt.x + 5.2, z: wt.z + 4.5, rotY: -Math.PI * 0.5, priority: 1 });
+      this._addNpc(template, { name: 'Sweeper Lal', place: 'Watchtower Pullout', activityLabel: 'Cleaning Pullout', behavior: 'work', workMode: 'sweep', prop: 'sweep', tint: 0xeab308, x: wt.x + 2.8, z: wt.z + 6.2, rotY: 0, priority: 1 });
+    }
+    [
+      { x: -6.5, z: -164.0, rotY: 0.1, name: 'Summit Chai', act: 'Hot Chai & Maggi', mode: 'cook_chai', tint: 0xf97316 },
+      { x: 9.2, z: -163.5, rotY: -0.2, name: 'Bhutta Stall', act: 'Roasting Corn', mode: 'cook_chai', tint: 0xeab308 },
+      { x: -2.0, z: -165.0, rotY: 0, name: 'Ranger Singh', act: 'Valley Watch', mode: 'binoculars', prop: 'binoculars', hat: 'ranger_hat', tint: RANGER_TINT },
+      { x: 14.5, z: -158.0, rotY: -0.6, name: 'Photo Priya', act: 'Sunset Selfie', mode: 'photo', prop: 'photo' },
+      { x: -16.2, z: -159.0, rotY: 0.7, name: 'Gardener Ram', act: 'Watering Shrubs', mode: 'water_plants', prop: 'water_plants', tint: 0x16a34a },
+    ].forEach((sm) => {
+      this._addNpc(template, {
+        name: sm.name, place: 'Summit 920m', activityLabel: sm.act,
+        behavior: 'work', workMode: sm.mode, prop: sm.prop, hat: sm.hat, tint: sm.tint,
+        x: sm.x, y: sy, z: sm.z, rotY: sm.rotY, priority: 1,
+      });
+    });
+
     this._applyQualityVisibility();
     this.ready = true;
   }

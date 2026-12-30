@@ -1030,7 +1030,7 @@ class BharatDriveGame {
     }
     const soc = this.world?.socialNpcs?.getRosterCounts?.() || { total: 0, restaurant: 0, home: 0, work_gidc_market: 0, beach_sea: 0, walking_chatting: 0 };
     const crowd = this.world?.npcCrowd?.totalCount || 0;
-    const garden = (this.world?.flowerGarden?.getCount?.() || 0) + (this.world?.airport?.npcs?.length || 0) || 0;
+    const garden = (this.world?.flowerGarden?.getCount?.() || 0) + (this.world?.airport?.npcs?.length || 0) + (this.world?.worldWorkers?.getCount?.() || 0) || 0;
     const transit = this.livingHumans?.getTransitCounts?.() || 0;
     const total = soc.total + crowd + transit + garden;
     if (!total) return false;
@@ -1901,6 +1901,12 @@ class BharatDriveGame {
       let socialLabels = this.livingHumans?.labelsEnabled ? (this.world?.socialNpcs?.getLabelCandidates?.(focusPos) || []) : null;
       if (socialLabels && this.world?.flowerGarden) {
         socialLabels = socialLabels.concat(this.world.flowerGarden.getLabelCandidates(focusPos));
+      }
+      if (socialLabels && this.world?.airport) {
+        socialLabels = socialLabels.concat(this.world.airport.getLabelCandidates(focusPos));
+      }
+      if (socialLabels && this.world?.worldWorkers) {
+        socialLabels = socialLabels.concat(this.world.worldWorkers.getLabelCandidates(focusPos));
       }
       this.livingHumans?.update(dt, focusPos, this.physics, this.world.railwaySystem, this.camera, socialLabels);
       if (!this._pendingRosterLogDone && this._pendingRosterLogMap === 'city' && this.world?.socialNpcs?.ready && this.livingHumans?.ready) {

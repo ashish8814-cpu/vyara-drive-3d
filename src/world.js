@@ -44,6 +44,7 @@ import { buildVyaraDiningPlazas, LivingCitySocialManager } from './vyaraRestaura
 import { VyaraFlowerGarden } from './flowerGarden.js';
 import { VyaraAirport } from './airport.js';
 import { buildRoadsideBoundariesAndTrees } from './scenicDetails.js';
+import { WorldWorkersManager } from './worldWorkers.js';
 import { loadCachedNpcTemplate, LOCAL_MODEL_URLS } from './modelLoader.js';
 import { upgradeLegacyNpcListWithGLB, applyWorkActivityPose, applyChattingPose, applyWalkingTalkingPose } from './npcActivities.js';
 
@@ -386,6 +387,7 @@ export class MiniIndiaWorld {
     this.flowerGarden = new VyaraFlowerGarden(this.scene, this.nightMaterials, this.colliders);
     this.airport = new VyaraAirport(this.scene, this.nightMaterials, this.colliders);
     this.roadside = buildRoadsideBoundariesAndTrees(this.scene, this.colliders);
+    this.worldWorkers = new WorldWorkersManager(this.scene);
     this.npcCrowd = new NpcCrowdManager(this.scene);
     // Seamlessly replace all legacy procedural cylinder/box humans in world.npcs with cached Avaturn model.glb clones!
     loadCachedNpcTemplate(LOCAL_MODEL_URLS.player, 1.75).then((tpl) => {
@@ -1954,6 +1956,9 @@ export class MiniIndiaWorld {
     }
     if (this.airport) {
       this.airport.update(dt, nowMs * 0.001, carPos, this.nightFactor);
+    }
+    if (this.worldWorkers) {
+      this.worldWorkers.update(dt, carPos);
     }
 
     // Animate glowing 3D GPS Waypoint Beacon
