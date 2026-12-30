@@ -127,7 +127,7 @@ export function buildRoadsideBoundariesAndTrees(parentScene, colliders = []) {
   // Render Highway Boundary Curb Posts (white & yellow-reflective Indian highway style!)
   if (bollardData.length) {
     const postGeo = new THREE.BoxGeometry(0.32, 0.92, 0.32);
-    const postMat = new THREE.MeshStandardMaterial({ roughness: 0.72, metalness: 0.08 });
+    const postMat = new THREE.MeshLambertMaterial({});
     const postIM = new THREE.InstancedMesh(postGeo, postMat, bollardData.length);
     const refGeo = new THREE.BoxGeometry(0.36, 0.18, 0.36);
     const refMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
@@ -170,10 +170,10 @@ export function buildRoadsideBoundariesAndTrees(parentScene, colliders = []) {
   if (treeData.length) {
     const trunkIM = new THREE.InstancedMesh(
       new THREE.CylinderGeometry(0.22, 0.36, 4.4, 6),
-      new THREE.MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.94 }),
+      new THREE.MeshLambertMaterial({ color: 0x5a3a22 }),
       treeData.length
     );
-    const cMat = new THREE.MeshStandardMaterial({ roughness: 0.86, metalness: 0.0 });
+    const cMat = new THREE.MeshLambertMaterial({});
     const mainGeo = new THREE.DodecahedronGeometry(2.15, 1);
     const puffGeo = new THREE.DodecahedronGeometry(1.55, 0);
     const cMainIM = new THREE.InstancedMesh(mainGeo, cMat, treeData.length);

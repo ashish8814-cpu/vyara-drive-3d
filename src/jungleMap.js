@@ -1221,7 +1221,7 @@ export class JungleHillMap {
 
   _buildDenseForest() {
     const rng = mulberry32(2026);
-    const treeTarget = this.quality === 'low' ? 360 : (this.quality === 'high' ? 860 : 580);
+    const treeTarget = this.quality === 'low' ? 320 : (this.quality === 'high' ? 820 : 520);
     const teakList = [];
     const pineList = [];
     const bambooList = [];
@@ -1834,7 +1834,7 @@ export class JungleHillMap {
 
   setQuality(q) {
     this.quality = q || 'high';
-    this.humanManager?.setQuality(this.quality);
+    this.humanManager?.setQuality(this.quality === 'balanced' ? 'medium' : this.quality);
   }
 
   getRosterCounts() {

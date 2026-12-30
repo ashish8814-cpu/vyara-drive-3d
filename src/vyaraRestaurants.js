@@ -568,9 +568,13 @@ export class LivingCitySocialManager {
         n.group.position.set(n.x, n.y, n.z);
         n.group.rotation.y = n.rotY;
         applyWalkingTalkingPose(n, dt, n.speed, n.lookSide);
-      } else if (n.mixer && n.idleAction && mixerBudget > 0) {
-        n.mixer.update(dt);
-        mixerBudget--;
+      } else if (n.mixer && n.idleAction && mixerBudget > 0 && dist <= 55) {
+        n._mAcc = (n._mAcc || 0) + dt;
+        if (dist <= 28 || ((i + (this._tick = ((this._tick || 0) + 1) & 1023)) % 3 === 0)) {
+          n.mixer.update(n._mAcc);
+          n._mAcc = 0;
+          mixerBudget--;
+        }
       }
     }
   }

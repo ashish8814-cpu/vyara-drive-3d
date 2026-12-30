@@ -1,6 +1,18 @@
 // Bharat Drive 3D — Main entry point
 import * as THREE from 'three';
 import { VEHICLES, WORLD_CONFIG } from './config.js';
+import {
+  PERF_PRESETS,
+  loadSavedGfxMode,
+  saveGfxMode,
+  resolveEffectivePresetId,
+  loadSavedFpsCap,
+  saveFpsCap,
+  loadSavedShowFps,
+  saveShowFps,
+  getSharedBlobShadowTexture,
+  DEBUG_PERF,
+} from './perfConfig.js';
 import { MiniIndiaWorld } from './world.js';
 import { sampleHeight, sampleSurface, getGamPeaceFactor, getBeachWaveFactor, setActiveTerrainOverride } from './terrain.js';
 import { JungleHillMap } from './jungleMap.js';
@@ -28,21 +40,45 @@ const TIME_MODES = ['day', 'sunset', 'night', 'auto'];
 class BharatDriveGame {
   constructor() {
     this.canvas = document.getElementById('game-canvas');
-    this.quality = window.innerWidth < 768 ? 'high' : 'high';
+    this.gfxMode = loadSavedGfxMode(); // 'auto' | 'low' | 'balanced' | 'high'
+    this.quality = resolveEffectivePresetId(this.gfxMode); // default 'balanced' on Android/touch!
+    this.fpsCap = loadSavedFpsCap(); // 60 | 30 (Cool Battery)
+    this.showFps = loadSavedShowFps();
+    this.adaptiveDprOffset = 0;
+    this._perfWinStart = 0;
+    this._perfWinFrames = 0;
+    this._perfLowStreak = 0;
+    this._perfHighStreak = 0;
+    this._lastRenderMs = 0;
+    this._accumDt = 0;
+    this._isPausedHidden = false;
+    this._lastPerfBadgeMs = 0;
+    this._badgeFrames = 0;
+    this._badgeWinStart = 0;
+    this._tmpFocusVec = new THREE.Vector3();
+    this._rafId = null;
+
     this.timeModeIdx = 0;
     this.isNight = false;
     this.headlightMode = 'auto'; // 'auto' | 'on' | 'off'
     this.isRain = false;
     this.cameraModeIdx = 0;
 
-    // Renderer tuned for realistic golden-hour lighting & smooth mobile FPS
+    const initPreset = PERF_PRESETS[this.quality];
+    // WebGLRenderer specifically tuned for POCO X4 Pro 5G / Adreno 619 Android WebView!
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: true,
+      antialias: initPreset.antialias,
       powerPreference: 'high-performance',
+      alpha: false,
+      stencil: false,
+      depth: true,
+      preserveDrawingBuffer: false,
+      logarithmicDepthBuffer: false,
     });
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.enabled = initPreset.shadowsEnabled;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
     this.updatePixelRatio();
@@ -200,6 +236,8 @@ class BharatDriveGame {
       onToggleHeadlights: () => this.toggleHeadlights(),
       onToggleWeather: () => this.toggleWeather(),
       onToggleQuality: () => this.toggleQuality(),
+      onToggleFpsCap: () => this.toggleFpsCap(),
+      onToggleShowFps: () => this.toggleShowFps(),
       onToggleMute: () => this.toggleMute(),
       onShortcut: (id) => this.handleShortcut(id),
       onResetCar: () => this.resetCar(),
@@ -215,7 +253,22 @@ class BharatDriveGame {
     this.hud.setTimeLabel?.(TIME_MODES[this.timeModeIdx]);
     this.hud.setLightsState?.(false, 'Auto');
     this.hud.setWeatherState?.(this.isRain);
-    this.hud.setQualityLabel(this.quality);
+    this.hud.setQualityLabel(this.gfxMode, this.quality);
+    this.hud.setFpsCapLabel(this.fpsCap);
+    this.hud.setShowFpsState(this.showFps);
+    this.applyPresetToSystems();
+
+    // Lightweight oval blob shadow plane under player car when shadows are OFF/Balanced
+    const blobGeo = new THREE.PlaneGeometry(2.8, 5.2).rotateX(-Math.PI / 2);
+    const blobMat = new THREE.MeshBasicMaterial({
+      map: getSharedBlobShadowTexture(),
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.72,
+    });
+    this.playerBlobShadow = new THREE.Mesh(blobGeo, blobMat);
+    this.playerBlobShadow.visible = !!PERF_PRESETS[this.quality].blobShadow;
+    this.scene.add(this.playerBlobShadow);
 
     this.input = new InputController(this.canvas, {
       onFirstGesture: () => this.sound.init(),
@@ -251,15 +304,59 @@ class BharatDriveGame {
 
     this._logMapReady('city', sampleHeight(this.physics.x, this.physics.z, false));
 
-    // Start render loop
+    // Pause rAF & suspend Web Audio cleanly when Android APK is minimized / screen locked
+    this._onVisibilityChange = () => {
+      if (document.hidden) {
+        this._isPausedHidden = true;
+        if (this._rafId != null) { cancelAnimationFrame(this._rafId); this._rafId = null; }
+        this.sound?.ctx?.suspend?.().catch?.(() => {});
+      } else {
+        this._isPausedHidden = false;
+        this.sound?.ctx?.resume?.().catch?.(() => {});
+        const now = performance.now();
+        this.lastTime = now;
+        this._lastRenderMs = 0;
+        this._perfWinStart = now;
+        this._perfWinFrames = 0;
+        if (this._rafId == null) this._rafId = requestAnimationFrame(this.animate);
+      }
+    };
+    document.addEventListener('visibilitychange', this._onVisibilityChange);
+
+    // One-time startup renderer memory & draw-call diagnostic
+    this._logPerfSnapshot('INIT');
+
+    // Start single render loop
     this.lastTime = performance.now();
+    this._perfWinStart = this.lastTime;
+    this._badgeWinStart = this.lastTime;
     this.animate = this.animate.bind(this);
-    requestAnimationFrame(this.animate);
+    this._rafId = requestAnimationFrame(this.animate);
   }
 
   updatePixelRatio() {
-    const cap = this.quality === 'high' ? 1.8 : 1.0;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
+    const preset = PERF_PRESETS[this.quality] || PERF_PRESETS.balanced;
+    const rawCap = Math.max(preset.dprFloor, Math.min(preset.dprCap, preset.dprCap + (this.gfxMode === 'auto' ? this.adaptiveDprOffset : 0)));
+    const target = Math.min(window.devicePixelRatio || 1, rawCap);
+    this.renderer.setPixelRatio(Math.round(target * 100) / 100);
+  }
+
+  _logPerfSnapshot(tag = 'PERF') {
+    if (!DEBUG_PERF && !this.showFps && tag !== 'INIT') return;
+    const r = this.renderer.info;
+    console.info(`[${tag}] preset=${this.gfxMode}(${this.quality}) dpr=${this.renderer.getPixelRatio()} calls=${r.render.calls} tris=${r.render.triangles} tex=${r.memory.textures} geo=${r.memory.geometries} fpsCap=${this.fpsCap}`);
+  }
+
+  applyPresetToSystems() {
+    const preset = PERF_PRESETS[this.quality] || PERF_PRESETS.balanced;
+    this.world?.setQuality?.(preset.id);
+    this.jungleMap?.setQuality?.(preset.id);
+    if (this.traffic?.setDensity) {
+      this.traffic.setDensity(preset.id === 'low' ? 'low' : (preset.id === 'high' ? 'high' : 'medium'));
+    }
+    this.renderer.shadowMap.enabled = preset.shadowsEnabled;
+    if (this.playerBlobShadow) this.playerBlobShadow.visible = !!preset.blobShadow;
+    this.updatePixelRatio();
   }
 
   handleResize() {
@@ -966,12 +1063,31 @@ class BharatDriveGame {
   }
 
   toggleQuality() {
-    this.quality = this.quality === 'high' ? 'low' : 'high';
-    this.world.setQuality(this.quality);
-    this.jungleMap?.setQuality?.(this.quality);
-    this.renderer.shadowMap.enabled = this.quality === 'high';
-    this.updatePixelRatio();
-    this.hud.setQualityLabel(this.quality);
+    const order = ['auto', 'low', 'balanced', 'high'];
+    const nextIdx = (order.indexOf(this.gfxMode) + 1) % order.length;
+    this.gfxMode = order[nextIdx];
+    this.adaptiveDprOffset = 0;
+    this._perfLowStreak = 0;
+    this._perfHighStreak = 0;
+    saveGfxMode(this.gfxMode);
+    this.quality = resolveEffectivePresetId(this.gfxMode);
+    this.applyPresetToSystems();
+    this.hud.setQualityLabel(this.gfxMode, this.quality);
+    this._logPerfSnapshot('PRESET');
+  }
+
+  toggleFpsCap() {
+    this.fpsCap = this.fpsCap === 60 ? 30 : 60;
+    saveFpsCap(this.fpsCap);
+    this.hud.setFpsCapLabel(this.fpsCap);
+    this.hud?.showBanner(this.fpsCap === 30 ? 'FPS CAP: 30' : 'FPS CAP: 60', this.fpsCap === 30 ? 'Cool battery mode active' : 'Smooth 60 FPS target', '', 1700);
+  }
+
+  toggleShowFps() {
+    this.showFps = !this.showFps;
+    saveShowFps(this.showFps);
+    this.hud.setShowFpsState(this.showFps);
+    if (this.showFps) this._logPerfSnapshot('BENCHMARK');
   }
 
   toggleMute() {
@@ -1695,9 +1811,21 @@ class BharatDriveGame {
   }
 
   animate(now) {
-    requestAnimationFrame(this.animate);
-    const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+    if (this._isPausedHidden) { this._rafId = null; return; }
+    this._rafId = requestAnimationFrame(this.animate);
+    const rawDt = (now - this.lastTime) / 1000;
     this.lastTime = now;
+    if (rawDt <= 0 || rawDt > 1.0) return;
+
+    // Clean thermal FPS Cap (30 or 60) without speeding up/slowing down physics!
+    const minInterval = this.fpsCap === 30 ? 31.5 : 0;
+    if (minInterval > 0 && (now - this._lastRenderMs) < minInterval) {
+      this._accumDt = Math.min(0.05, this._accumDt + rawDt);
+      return;
+    }
+    this._lastRenderMs = now;
+    const dt = Math.min(0.05, rawDt + this._accumDt);
+    this._accumDt = 0;
 
     // Driving vs On-Foot update
     if (this.obstacleBumpCooldown > 0) this.obstacleBumpCooldown = Math.max(0, this.obstacleBumpCooldown - dt);
@@ -2002,7 +2130,59 @@ class BharatDriveGame {
     this.hud.setLiveRadarExtras?.(this.world?.airport?.getPlaneMapPositions?.() || [], this.world?.seaBeach?.getShipPositions?.() || []);
     this.hud.update(this.physics, this.player, this.traffic, this.damageState.total, this.nearRepairBay, this.nearbyEnterTarget, null, this.missions, this.nearSafeHouse, this.world.railwaySystem);
 
+    // Position lightweight contact blob shadow directly under active vehicle on Low/Balanced
+    if (this.playerBlobShadow && this.playerBlobShadow.visible) {
+      const gy = sampleHeight(this.physics.x, this.physics.z, false);
+      this.playerBlobShadow.position.set(this.physics.x, gy + 0.06, this.physics.z);
+      this.playerBlobShadow.rotation.y = this.physics.yaw;
+    }
+
     this.renderer.render(this.scene, this.camera);
+
+    // Throttled 2Hz Show FPS benchmark pill & Auto Adaptive Resolution Guard!
+    this._badgeFrames++;
+    if (this.showFps && (now - this._lastPerfBadgeMs >= 500)) {
+      const elapsed = Math.max(1, now - this._badgeWinStart);
+      const fps = Math.round((this._badgeFrames * 1000) / elapsed);
+      const calls = this.renderer.info.render.calls;
+      const dpr = this.renderer.getPixelRatio().toFixed(2);
+      this.hud?.updatePerfBadge(`${fps} FPS | ${calls} Calls | DPR ${dpr}`);
+      this._lastPerfBadgeMs = now;
+      this._badgeWinStart = now;
+      this._badgeFrames = 0;
+    } else if (!this.showFps && (now - this._badgeWinStart >= 1000)) {
+      this._badgeWinStart = now;
+      this._badgeFrames = 0;
+    }
+
+    if (this.gfxMode === 'auto') {
+      this._perfWinFrames++;
+      if (now - this._perfWinStart >= 2500) {
+        const winFps = (this._perfWinFrames * 1000) / (now - this._perfWinStart);
+        this._perfWinStart = now;
+        this._perfWinFrames = 0;
+        if (winFps < 25) {
+          this._perfLowStreak++;
+          this._perfHighStreak = 0;
+          if (this._perfLowStreak >= 2) {
+            this._perfLowStreak = 0;
+            this.adaptiveDprOffset = Math.max(-0.35, +(this.adaptiveDprOffset - 0.1).toFixed(2));
+            this.updatePixelRatio();
+          }
+        } else if (winFps >= 50) {
+          this._perfHighStreak++;
+          this._perfLowStreak = 0;
+          if (this._perfHighStreak >= 2 && this.adaptiveDprOffset < 0) {
+            this._perfHighStreak = 0;
+            this.adaptiveDprOffset = Math.min(0, +(this.adaptiveDprOffset + 0.1).toFixed(2));
+            this.updatePixelRatio();
+          }
+        } else {
+          this._perfLowStreak = 0;
+          this._perfHighStreak = 0;
+        }
+      }
+    }
   }
 }
 

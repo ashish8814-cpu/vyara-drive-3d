@@ -46,6 +46,7 @@ import { VyaraAirport } from './airport.js';
 import { buildRoadsideBoundariesAndTrees } from './scenicDetails.js';
 import { WorldWorkersManager } from './worldWorkers.js';
 import { SportsAndFitnessManager } from './sportsAndFitness.js';
+import { PERF_PRESETS, createGlowSprite } from './perfConfig.js';
 import { loadCachedNpcTemplate, LOCAL_MODEL_URLS } from './modelLoader.js';
 import { upgradeLegacyNpcListWithGLB, applyWorkActivityPose, applyChattingPose, applyWalkingTalkingPose } from './npcActivities.js';
 
@@ -309,6 +310,7 @@ export class MiniIndiaWorld {
     this.scene = scene;
     this.nightMaterials = [];
     this.nightLights = [];
+    this.nightGlowSprites = [];
     this.nightFactor = 0;
     this.targetNight = 0;
     this.rainFactor = 0;
@@ -337,14 +339,15 @@ export class MiniIndiaWorld {
     this.sunLight = new THREE.DirectionalLight(0xffe1b0, 2.35);
     this.sunLight.position.set(140, 95, -160);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.mapSize.set(1024, 1024);
     const sc = this.sunLight.shadow.camera;
     sc.near = 10;
-    sc.far = 300;
-    sc.left = -62;
-    sc.right = 62;
-    sc.top = 62;
-    sc.bottom = -62;
+    sc.far = 240;
+    sc.left = -38;
+    sc.right = 38;
+    sc.top = 38;
+    sc.bottom = -38;
+    this._shadowSnapUnit = (38 * 2) / 1024;
     this.sunLight.shadow.bias = -0.0004;
     this.sunLight.shadow.normalBias = 0.035;
     this.scene.add(this.sunLight);
@@ -608,15 +611,16 @@ export class MiniIndiaWorld {
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
 
-    const terrainMat = new THREE.MeshStandardMaterial({
+    const terrainMat = new THREE.MeshLambertMaterial({
       map: createTerrainTexture(),
       vertexColors: true,
-      roughness: 0.96,
-      metalness: 0.0,
     });
 
     const mesh = new THREE.Mesh(geo, terrainMat);
     mesh.receiveShadow = true;
+    mesh.castShadow = false;
+    mesh.updateMatrix();
+    mesh.matrixAutoUpdate = false;
     this.scene.add(mesh);
   }
 
@@ -721,6 +725,9 @@ export class MiniIndiaWorld {
     );
     const ghatMesh = new THREE.Mesh(ghatGeo, ghatMat);
     ghatMesh.receiveShadow = true;
+    ghatMesh.castShadow = false;
+    ghatMesh.updateMatrix();
+    ghatMesh.matrixAutoUpdate = false;
     this.scene.add(ghatMesh);
 
     // Rich Saputara Ghat steel W-beam guardrails, rocky cliff walls, Hairpin signs & hilltop Viewpoint!
@@ -903,11 +910,11 @@ export class MiniIndiaWorld {
       group.add(lamp, lampB);
     });
 
-    // Warm night toll point light (subtle, mobile-friendly)
-    const pt = new THREE.PointLight(0xffdfb0, 0, 38, 1.5);
-    pt.position.set(0, 5.0, 0);
-    group.add(pt);
-    this.nightLights.push({ light: pt, nightIntensity: 5.5 });
+    // Zero-cost additive radial glow sprite (replaces PointLight for Adreno 619 FPS!)
+    const gSp = createGlowSprite(0xffdfb0, 22, 0);
+    gSp.position.set(0, 5.0, 0);
+    group.add(gSp);
+    this.nightGlowSprites.push({ sprite: gSp, maxOpacity: 0.48 });
 
     this.scene.add(group);
   }
@@ -1083,11 +1090,11 @@ export class MiniIndiaWorld {
     tank.position.set(-5.2, 5.1, -3.5);
     g.add(tank);
 
-    // Warm night glow point light
-    const pt = new THREE.PointLight(0xffb85c, 0, 28, 1.5);
-    pt.position.set(0, 3.0, 5.2);
-    g.add(pt);
-    this.nightLights.push({ light: pt, nightIntensity: 4.5 });
+    // Zero-cost additive radial glow sprite (replaces PointLight!)
+    const gSp = createGlowSprite(0xffb85c, 16, 0);
+    gSp.position.set(0, 3.2, 5.2);
+    g.add(gSp);
+    this.nightGlowSprites.push({ sprite: gSp, maxOpacity: 0.44 });
 
     this.scene.add(g);
   }
@@ -1134,10 +1141,10 @@ export class MiniIndiaWorld {
     office.castShadow = true;
     g.add(office);
 
-    const pt = new THREE.PointLight(0xeef6ff, 0, 32, 1.4);
-    pt.position.set(0, 4.6, 0);
-    g.add(pt);
-    this.nightLights.push({ light: pt, nightIntensity: 5.0 });
+    const gSp = createGlowSprite(0xeef6ff, 20, 0);
+    gSp.position.set(0, 4.6, 0);
+    g.add(gSp);
+    this.nightGlowSprites.push({ sprite: gSp, maxOpacity: 0.46 });
 
     this.scene.add(g);
   }
@@ -1723,12 +1730,24 @@ export class MiniIndiaWorld {
   }
 
   setQuality(mode) {
-    this.shadowQuality = mode;
-    const isLow = mode === 'low';
-    this.sunLight.castShadow = !isLow;
-    if (this.grassInst) this.grassInst.visible = !isLow;
-    if (this.treeAO) this.treeAO.visible = !isLow;
-    this.socialNpcs?.setQuality(mode);
+    const preset = PERF_PRESETS[mode] || PERF_PRESETS.balanced;
+    this.shadowQuality = preset.id;
+    this.sunLight.castShadow = preset.shadowsEnabled;
+    const f = preset.shadowFrustum;
+    const sc = this.sunLight.shadow.camera;
+    sc.left = -f; sc.right = f; sc.top = f; sc.bottom = -f;
+    sc.updateProjectionMatrix();
+    this._shadowSnapUnit = (f * 2) / preset.shadowSize;
+    if (this.sunLight.shadow.mapSize.x !== preset.shadowSize) {
+      this.sunLight.shadow.mapSize.set(preset.shadowSize, preset.shadowSize);
+      this.sunLight.shadow.map?.dispose?.();
+      this.sunLight.shadow.map = null;
+    }
+    if (this.grassInst) this.grassInst.visible = preset.id !== 'low';
+    if (this.treeAO) this.treeAO.visible = preset.id !== 'low';
+    this.socialNpcs?.setQuality(preset.id === 'balanced' ? 'medium' : preset.id);
+    this.worldWorkers?.setPreset?.(preset);
+    this.sports?.setPreset?.(preset);
   }
 
   applyAtmosphere(n, r = this.rainFactor) {
@@ -1801,9 +1820,15 @@ export class MiniIndiaWorld {
     this.nightMaterials.forEach(({ mat, day, night }) => {
       mat.emissiveIntensity = day + (night - day) * lampGlow;
     });
-    this.nightLights.forEach(({ light, nightIntensity }) => {
-      light.intensity = nightIntensity * lampGlow;
-    });
+    for (let i = 0; i < this.nightLights.length; i++) {
+      const nl = this.nightLights[i];
+      if (nl?.light) nl.light.intensity = nl.nightIntensity * lampGlow;
+    }
+    for (let i = 0; i < this.nightGlowSprites.length; i++) {
+      const gs = this.nightGlowSprites[i];
+      gs.sprite.visible = lampGlow > 0.02;
+      if (gs.sprite.visible) gs.sprite.material.opacity = gs.maxOpacity * lampGlow;
+    }
     if (this.sky?.uniforms?.uCloudCover) {
       this.sky.uniforms.uCloudCover.value = THREE.MathUtils.lerp(0.42, 0.88, r);
     }
@@ -1990,11 +2015,15 @@ export class MiniIndiaWorld {
 
     // Keep shadow frustum centered around player car for crisp mobile-friendly shadows everywhere!
     if (this.sunLight.castShadow && carPos) {
+      const snap = this._shadowSnapUnit || 0.075;
+      const sx = Math.round(carPos.x / snap) * snap;
+      const sz = Math.round(carPos.z / snap) * snap;
+      const sy = Math.round(carPos.y / 0.25) * 0.25;
       const dirX = 68;
       const dirY = 58 - this.nightFactor * 10;
       const dirZ = -78;
-      this.sunLight.position.set(carPos.x + dirX, carPos.y + dirY, carPos.z + dirZ);
-      this.sunLight.target.position.set(carPos.x, carPos.y, carPos.z);
+      this.sunLight.position.set(sx + dirX, sy + dirY, sz + dirZ);
+      this.sunLight.target.position.set(sx, sy, sz);
       this.sunLight.target.updateMatrixWorld();
     }
   }

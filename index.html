@@ -130,8 +130,14 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l12-5v12L3 13v-2z"/><path d="M18.5 8.5a5 5 0 0 1 0 7"/><path d="M21 6a9 9 0 0 1 0 12"/></svg>
               <span>Horn</span>
             </button>
-            <button id="btn-qual" class="hud-btn" type="button" title="Graphics Quality">
-              <span id="btn-qual-label">High</span>
+            <button id="btn-qual" class="hud-btn" type="button" title="Graphics Preset: Auto / Low / Balanced / High">
+              <span id="btn-qual-label">Graphics: Auto</span>
+            </button>
+            <button id="btn-fps-cap" class="hud-btn" type="button" title="Throttle FPS Cap to keep 120Hz phone cool &amp; save battery">
+              <span id="btn-fps-cap-label">FPS Cap: 60</span>
+            </button>
+            <button id="btn-show-fps" class="hud-btn" type="button" title="Show compact FPS | DrawCalls | DPR benchmark pill">
+              <span id="btn-show-fps-label">Show FPS: OFF</span>
             </button>
             <button id="btn-sound" class="hud-btn" type="button" title="Mute / Unmute Audio">
               <svg id="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
@@ -148,6 +154,7 @@
         </div>
       </div>
     </div>
+    <div id="perf-badge" class="perf-badge" aria-hidden="true" style="display:none">-- FPS | -- Calls | DPR --</div>
 
     <!-- GTA-Style Live GPS Radar Mini-Map (Bottom-Left on Desktop, Top-Left on Mobile) -->
     <div class="radar-dock">

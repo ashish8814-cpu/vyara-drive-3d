@@ -167,9 +167,8 @@ export class VyaraFlowerGarden {
 
   _buildScenicRoads() {
     const roadTex = createDashedRoadTexture('#3c4149');
-    const outerMat = new THREE.MeshStandardMaterial({
+    const outerMat = new THREE.MeshLambertMaterial({
       map: roadTex,
-      roughness: 0.88,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -233,7 +232,7 @@ export class VyaraFlowerGarden {
     // Full lush emerald manicured garden lawn pad (84m x 84m) with mowing stripes!
     const lawn = new THREE.Mesh(
       new THREE.PlaneGeometry(84, 84).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ map: createManicuredLawnTexture(), roughness: 0.94, polygonOffset: true, polygonOffsetFactor: -1 })
+      new THREE.MeshLambertMaterial({ map: createManicuredLawnTexture(), polygonOffset: true, polygonOffsetFactor: -1 })
     );
     lawn.position.set(cx, cy + 0.03, cz);
     lawn.receiveShadow = true;
@@ -388,10 +387,10 @@ export class VyaraFlowerGarden {
     const tmpCol = new THREE.Color();
 
     // Shared natural materials
-    const stemMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.92 });
-    const bushMat = new THREE.MeshStandardMaterial({ color: 0x1e6b29, roughness: 0.94 });
+    const stemMat = new THREE.MeshLambertMaterial({ color: 0x166534 });
+    const bushMat = new THREE.MeshLambertMaterial({ color: 0x1e6b29 });
     const seedMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.95 });
-    const petalMat = new THREE.MeshStandardMaterial({ roughness: 0.65, metalness: 0.0 });
+    const petalMat = new THREE.MeshLambertMaterial({});
     const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.65 });
     const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.62 });
     const sunPetalMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.60 });
@@ -465,8 +464,8 @@ export class VyaraFlowerGarden {
     });
 
     // 2. Flower-lined Approach Boulevard planters with lush foliage + mixed roses, marigolds & daisies!
-    const planterMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.86 });
-    const hedgeMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.92 });
+    const planterMat = new THREE.MeshLambertMaterial({ color: 0xfef3c7 });
+    const hedgeMat = new THREE.MeshLambertMaterial({ color: 0x15803d });
     const planterBoxes = [];
     for (let px = 198; px <= 300; px += 11) {
       [-7.0, 7.0].forEach((oz) => {
@@ -612,7 +611,7 @@ export class VyaraFlowerGarden {
     this.flowerCount = roses.length + marigolds.length + sunflowers.length + lavenders.length * 2 + daisies.length;
 
     // 4. Realistic Multi-Layered Flowering Trees (Gulmohar, Amaltas, Pink Tabebuia, Neem — NOT single spheres!)
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.92 });
+    const trunkMat = new THREE.MeshLambertMaterial({ color: 0x5c3a21 });
     const treeSpots = [
       [cx - 38, cz - 38, [0xf472b6, 0xec4899, 0x22c55e]],
       [cx + 38, cz - 38, [0xfacc15, 0xfbbf24, 0x16a34a]],

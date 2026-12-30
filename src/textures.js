@@ -1,3 +1,4 @@
+import { getInitialAnisotropy } from './perfConfig.js';
 // Procedural CanvasTexture generators for Indian highway aesthetics (zero external image downloads!)
 import * as THREE from 'three';
 
@@ -13,7 +14,7 @@ function finalizeTexture(canvas, repeatX = 1, repeatY = 1, isColor = true) {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
-  tex.anisotropy = 4;
+  tex.anisotropy = getInitialAnisotropy();
   if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
@@ -386,7 +387,7 @@ export function createHighwaySignTexture(lines, shieldText = 'NH 48') {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = getInitialAnisotropy();
   return tex;
 }
 
@@ -439,7 +440,7 @@ export function createTollBannerTexture() {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = getInitialAnisotropy();
   return tex;
 }
 
@@ -696,7 +697,7 @@ export function createBusLiveryTexture(brand = 'GSRTC EXPRESS', route = 'MUMBAI 
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = getInitialAnisotropy();
   return tex;
 }
 

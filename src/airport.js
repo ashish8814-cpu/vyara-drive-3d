@@ -2,6 +2,7 @@
 // 100% pure Three.js + procedural CanvasTextures + InstancedMesh (zero external downloads, mobile 60 FPS!)
 import * as THREE from 'three';
 import { WORLD_CONFIG } from './config.js';
+import { getInitialAnisotropy } from './perfConfig.js';
 import { sampleHeight, SMOOTH_AIRPORT_ROAD } from './terrain.js';
 import { createShopSignTexture } from './textures.js';
 import { LOCAL_MODEL_URLS, loadCachedNpcTemplate, cloneHumanNpcInstance } from './modelLoader.js';
@@ -75,7 +76,7 @@ function createRunwayTexture() {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = getInitialAnisotropy();
   return tex;
 }
 
@@ -285,8 +286,8 @@ export class VyaraAirport {
     const { cx, cz, ry, rLen, rWid } = this;
 
     // 1. Airport Connector Road off Grand Outer Ring (12, 348 -> 12, 396)
-    const roadMat = new THREE.MeshStandardMaterial({
-      map: createDashedRoadTex(), roughness: 0.88, polygonOffset: true, polygonOffsetFactor: -1,
+    const roadMat = new THREE.MeshLambertMaterial({
+      map: createDashedRoadTex(), polygonOffset: true, polygonOffsetFactor: -1,
     });
     this.root.add(createRoadStripMesh(SMOOTH_AIRPORT_ROAD, 11.6, 0.16, roadMat));
 
@@ -309,14 +310,14 @@ export class VyaraAirport {
     const rTex = createRunwayTexture();
     const runway = new THREE.Mesh(
       new THREE.PlaneGeometry(rLen, rWid).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ map: rTex, roughness: 0.86, polygonOffset: true, polygonOffsetFactor: -1 })
+      new THREE.MeshLambertMaterial({ map: rTex, polygonOffset: true, polygonOffsetFactor: -1 })
     );
     runway.position.set(cx, ry + 0.10, cz);
     runway.receiveShadow = true;
     this.root.add(runway);
 
     // 3. Apron & Taxiways linking Terminal -> Runway cleanly
-    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -1 });
+    const concreteMat = new THREE.MeshLambertMaterial({ color: 0x64748b, polygonOffset: true, polygonOffsetFactor: -1 });
     const apron = new THREE.Mesh(new THREE.BoxGeometry(118, 0.12, 26), concreteMat);
     apron.position.set(cx, ry + 0.04, 419);
     apron.receiveShadow = true;

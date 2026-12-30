@@ -36,6 +36,15 @@ export class HudManager {
     this.weatherBtn = document.getElementById('btn-weather');
     this.weatherLabelEl = document.getElementById('btn-weather-label');
     this.qualLabelEl = document.getElementById('btn-qual-label');
+    this.fpsCapLabelEl = document.getElementById('btn-fps-cap-label');
+    this.showFpsLabelEl = document.getElementById('btn-show-fps-label');
+    this.perfBadgeEl = document.getElementById('perf-badge');
+    this._lastRadarMs = 0;
+    this._lastSpeedStr = '';
+    this._lastGearStr = '';
+    this._lastSurfaceStr = '';
+    this._lastHeadingStr = '';
+    this._lastGpsDistStr = '';
     this.exitLabelEl = document.getElementById('btn-exit-label');
     this.enterPromptEl = document.getElementById('enter-prompt');
     this.enterCarNameEl = document.getElementById('enter-car-name');
@@ -702,6 +711,8 @@ export class HudManager {
     this.lightsBtn?.addEventListener('click', () => this.callbacks.onToggleHeadlights?.());
     this.weatherBtn?.addEventListener('click', () => this.callbacks.onToggleWeather?.());
     document.getElementById('btn-qual')?.addEventListener('click', () => this.callbacks.onToggleQuality());
+    document.getElementById('btn-fps-cap')?.addEventListener('click', () => this.callbacks.onToggleFpsCap?.());
+    document.getElementById('btn-show-fps')?.addEventListener('click', () => this.callbacks.onToggleShowFps?.());
     this.soundBtn?.addEventListener('click', () => this.callbacks.onToggleMute());
     ['garden', 'beach', 'gam', 'market', 'toll', 'ghat', 'river', 'ring', 'airport', 'ships', 'cricket', 'tennis'].forEach((id) => {
       document.getElementById(`btn-sc-${id}`)?.addEventListener('click', () => {
@@ -837,7 +848,21 @@ export class HudManager {
     this.weatherBtn?.classList.toggle('is-rain', !!isRain);
     if (this.weatherLabelEl) this.weatherLabelEl.textContent = isRain ? 'Rain' : 'Clear';
   }
-  setQualityLabel(q) { if (this.qualLabelEl) this.qualLabelEl.textContent = q === 'high' ? 'High' : 'Low'; }
+  setQualityLabel(mode, effective = mode) {
+    if (!this.qualLabelEl) return;
+    const cap = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1) : 'Auto';
+    this.qualLabelEl.textContent = mode === 'auto' ? `Auto (${cap(effective)})` : `Graphics: ${cap(mode)}`;
+  }
+  setFpsCapLabel(cap) {
+    if (this.fpsCapLabelEl) this.fpsCapLabelEl.textContent = cap === 30 ? 'FPS Cap: 30 (Cool)' : 'FPS Cap: 60';
+  }
+  setShowFpsState(on) {
+    if (this.showFpsLabelEl) this.showFpsLabelEl.textContent = on ? 'Show FPS: ON' : 'Show FPS: OFF';
+    if (this.perfBadgeEl) this.perfBadgeEl.style.display = on ? 'block' : 'none';
+  }
+  updatePerfBadge(text) {
+    if (this.perfBadgeEl && this.perfBadgeEl.textContent !== text) this.perfBadgeEl.textContent = text;
+  }
   setMutedState(muted) {
     this.soundBtn?.classList.toggle('is-muted', muted);
     if (this.soundOnIcon) this.soundOnIcon.style.display = muted ? 'none' : '';
@@ -2039,8 +2064,10 @@ export class HudManager {
     this.updatePoliceHud(police);
     const onFoot = !!(player && player.active);
     const speedVal = onFoot ? Math.abs(player.speed) : physics.speed;
-    if (this.speedEl) this.speedEl.textContent = String(Math.round(speedVal * 3.6));
-    if (this.gearEl) this.gearEl.textContent = onFoot ? '🚶' : String(physics.gear);
+    const spStr = String(Math.round(speedVal * 3.6));
+    if (this.speedEl && spStr !== this._lastSpeedStr) { this._lastSpeedStr = spStr; this.speedEl.textContent = spStr; }
+    const grStr = onFoot ? '🚶' : String(physics.gear);
+    if (this.gearEl && grStr !== this._lastGearStr) { this._lastGearStr = grStr; this.gearEl.textContent = grStr; }
 
     if (enterTarget && onFoot && !nearSafeHouse) {
       this.setEnterPrompt(true, enterTarget.label);
@@ -2164,7 +2191,7 @@ export class HudManager {
       this.activeRoute = computeGpsRoute(activeX, activeZ, this.activeWaypoint.x, this.activeWaypoint.z);
       const routeDist = getRouteDistance(this.activeRoute, activeX, activeZ);
       const steerPt = getGpsSteerTarget(this.activeRoute, activeX, activeZ) || this.activeWaypoint;
-      if (this.gpsDist) this.gpsDist.textContent = formatGpsDistance(routeDist);
+      if (this.gpsDist) { const _gd = formatGpsDistance(routeDist); if (_gd !== this._lastGpsDistStr) { this._lastGpsDistStr = _gd; this.gpsDist.textContent = _gd; } }
       const dx = steerPt.x - activeX;
       const dz = steerPt.z - activeZ;
       const targetAng = Math.atan2(dx, dz);
@@ -2180,11 +2207,13 @@ export class HudManager {
       let deg = (Math.atan2(Math.sin(activeYaw), -Math.cos(activeYaw)) * 180) / Math.PI;
       deg = ((deg % 360) + 360) % 360;
       const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-      this.headingEl.textContent = dirs[Math.round(deg / 45) % 8];
+      const _hd = dirs[Math.round(deg / 45) % 8]; if (_hd !== this._lastHeadingStr) { this._lastHeadingStr = _hd; this.headingEl.textContent = _hd; }
     }
 
-    // Always update compact zoomed GTA-style GPS radar
-    if (this.mapCtx && this.staticRadar) {
+    // Throttle compact GPS radar redraw to ~11 Hz (every ~88ms) instead of 60 Hz for Adreno 619 CPU/GPU savings!
+    const _nowHud = performance.now();
+    if (this.mapCtx && this.staticRadar && (_nowHud - this._lastRadarMs >= 88)) {
+      this._lastRadarMs = _nowHud;
       this.drawRadarOverlay(this.mapCtx, this.staticRadar, 168, activeX, activeZ, activeYaw, onFoot, physics, traffic, police, missionSystem, railwaySystem);
     }
 

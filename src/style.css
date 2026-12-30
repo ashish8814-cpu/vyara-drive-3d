@@ -89,7 +89,7 @@ html, body {
 .hud-layer {
   position: fixed;
   inset: 0;
-  z-index: 20;
+  z-index: 45;
   pointer-events: none;
   padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
 }
@@ -316,7 +316,7 @@ html, body {
   right: 0;
   z-index: 50;
   width: 264px;
-  max-height: min(74vh, 520px);
+  max-height: min(78dvh, 520px);
   overflow-y: auto;
   padding: 10px;
   border-radius: 14px;
@@ -2003,3 +2003,22 @@ body.in-garage .oxygen-hud {
   will-change: transform;
 }
 
+
+/* Compact POCO X4 Pro 5G benchmark badge (Show FPS: ON) */
+.perf-badge {
+  position: fixed;
+  top: max(52px, calc(env(safe-area-inset-top) + 46px));
+  right: max(12px, env(safe-area-inset-right));
+  z-index: 42;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(10, 14, 20, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #e0f2fe;
+  font-size: 10.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+  pointer-events: none;
+  white-space: nowrap;
+}

@@ -699,7 +699,22 @@ export class LivingHumansManager {
   update(dt, focusPos, playerCar, railwaySystem = null, camera = null, extraLabelCandidates = null) {
     if (!this.ready || !focusPos) return;
     const nowSec = performance.now() * 0.001;
+    this._mt = ((this._mt || 0) + 1) & 1023;
     this.gidcDropCooldown = Math.max(0, this.gidcDropCooldown - dt);
+
+    // 0. Hide interior bus riders completely beyond 38m (windows look tinted anyway — saves huge tris on Adreno 619!)
+    if (this.busPassengers.length > 0 && focusPos) {
+      for (let bi = 0; bi < this.busPassengers.length; bi++) {
+        const bp = this.busPassengers[bi];
+        const v = bp.vehicle;
+        const nearBus = v?.mesh?.visible && Math.hypot(v.x - focusPos.x, v.z - focusPos.z) < 38;
+        for (let si = 0; si < bp.seats.length; si++) {
+          const st = bp.seats[si];
+          const vis = !!(nearBus && st.occupied);
+          if (st.npc.group.visible !== vis) st.npc.group.visible = vis;
+        }
+      }
+    }
 
     // 1. Live Bus Stop Boarding / Alighting ("Bus Ma Utre") + Player GIDC Shift-Drop ₹100 Bonus!
     if (this.busStops.length > 0 && this.busPassengers.length > 0) {
@@ -895,9 +910,16 @@ export class LivingHumansManager {
       } else if (c.lifeState === 'WAITING_TRANSIT') {
         c.stateTimer -= dt;
         if (near && c.npc.mixer && c.npc.idleAction && mixerBudget > 0) {
-          c.npc.idleAction.enabled = true;
-          c.npc.mixer.update(dt);
-          mixerBudget--;
+          const _cd = Math.hypot(c.x - focusPos.x, c.z - focusPos.z);
+          if (_cd <= 55) {
+          c.npc._mAcc = (c.npc._mAcc || 0) + dt;
+          if (_cd <= 28 || ((i + (this._mt || 0)) % 3 === 0)) {
+            c.npc.idleAction.enabled = true;
+            c.npc.mixer.update(c.npc._mAcc);
+            c.npc._mAcc = 0;
+            mixerBudget--;
+          }
+          }
         }
         if (c.stateTimer <= 0) {
           c.lifeState = (i % 3 === 0) ? 'RIDING_METRO' : 'RIDING_BUS';
@@ -991,9 +1013,16 @@ export class LivingHumansManager {
         } else if (n.state === 'work') {
           applyWorkingArmPose(n, nowSec, n.workMode);
         } else if (n.state === 'idle' && n.mixer && n.idleAction && mixerBudget > 0) {
-          n.idleAction.enabled = true;
-          n.mixer.update(dt);
-          mixerBudget--;
+          const _nd = Math.hypot(dx, dz);
+          if (_nd <= 55) {
+          n._mAcc = (n._mAcc || 0) + dt;
+          if (_nd <= 28 || ((i + (this._mt || 0)) % 3 === 0)) {
+            n.idleAction.enabled = true;
+            n.mixer.update(n._mAcc);
+            n._mAcc = 0;
+            mixerBudget--;
+          }
+          }
         }
       }
     }

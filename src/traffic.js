@@ -39,7 +39,7 @@ function makeSpinningWheel(radius, width, rimColor = 0xcbd5e1, tireColor = 0x1a1
   const rimMat = new THREE.MeshStandardMaterial({ color: rimColor, roughness: 0.28, metalness: 0.72 });
 
   const tire = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, width, 14).rotateZ(Math.PI / 2), tireMat);
-  tire.castShadow = true;
+  tire.castShadow = false;
   spin.add(tire);
 
   const rim = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.56, radius * 0.56, width + 0.02, 12).rotateZ(Math.PI / 2), rimMat);
@@ -704,7 +704,7 @@ export class TrafficManager {
   setDensity(mode) {
     const next = mode === 'low' || mode === 'high' ? mode : 'medium';
     this.density = next;
-    const activeTarget = next === 'low' ? 22 : (next === 'high' ? this.vehicles.length : 38);
+    const activeTarget = next === 'low' ? 14 : (next === 'high' ? this.vehicles.length : 22);
     for (let i = 0; i < this.vehicles.length; i++) {
       const v = this.vehicles[i];
       if (v.mode !== 'ai') {

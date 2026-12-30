@@ -56,6 +56,9 @@ export class WorldWorkersManager {
     this.scene.add(this.root);
     this.npcs = [];
     this.ready = false;
+    this.visDist = 92;
+    this.animDist = 48;
+    this._frame = 0;
     this._init();
   }
 
@@ -320,6 +323,12 @@ export class WorldWorkersManager {
     this.ready = true;
   }
 
+  setPreset(preset) {
+    if (!preset) return;
+    this.visDist = preset.npcVisDist ?? 92;
+    this.animDist = preset.npcAnimTier2Dist ?? 48;
+  }
+
   getCount() {
     return this.npcs.length;
   }
@@ -340,14 +349,16 @@ export class WorldWorkersManager {
   update(dt, focusPos) {
     if (!this.ready || !focusPos) return;
     const t = performance.now() * 0.001;
+    this._frame = (this._frame + 1) & 1023;
     for (let i = 0; i < this.npcs.length; i++) {
       const n = this.npcs[i];
       const d = Math.hypot(n.x - focusPos.x, n.z - focusPos.z);
-      const vis = d < 105;
+      const vis = d < this.visDist;
       if (n.group.visible !== vis) n.group.visible = vis;
       if (!vis) continue;
       if (n.bubble) n.bubble.visible = d < 22 && Math.sin(t * 0.85 + n.phase) > -0.35;
-      if (d > 55) continue;
+      if (d > this.animDist) continue;
+      if (d > 28 && ((i + this._frame) % 3 !== 0)) continue;
 
       if (n.behavior === 'sitting_chatting') applySeatedDiningPose(n, t, 'chatting');
       else if (n.behavior === 'chatting') applyChattingPose(n, t, Math.sin(t * 0.72 + n.phase) > -0.15);

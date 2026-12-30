@@ -246,6 +246,9 @@ export class SportsAndFitnessManager {
     this.runners = [];
     this.spectators = [];
     this.ready = false;
+    this.visDist = 115;
+    this.animDist = 75;
+    this._frame = 0;
 
     this._buildVenues();
     this._initHumans();
@@ -267,7 +270,7 @@ export class SportsAndFitnessManager {
     if (!isBeach) {
       const oval = new THREE.Mesh(
         new THREE.CircleGeometry(radius, 36).rotateX(-Math.PI / 2),
-        new THREE.MeshStandardMaterial({ map: createStripedFieldTexture(), roughness: 0.94, polygonOffset: true, polygonOffsetFactor: -1 })
+        new THREE.MeshLambertMaterial({ map: createStripedFieldTexture(), polygonOffset: true, polygonOffsetFactor: -1 })
       );
       oval.position.set(cx, cy + 0.05, cz);
       oval.receiveShadow = true;
@@ -359,7 +362,7 @@ export class SportsAndFitnessManager {
     if (!isBeach) {
       const court = new THREE.Mesh(
         new THREE.PlaneGeometry(courtW, courtD).rotateX(-Math.PI / 2),
-        new THREE.MeshStandardMaterial({ map: createTennisCourtTexture(surfaceHex, apronHex), roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -1 })
+        new THREE.MeshLambertMaterial({ map: createTennisCourtTexture(surfaceHex, apronHex), polygonOffset: true, polygonOffsetFactor: -1 })
       );
       court.position.set(cx, cy + 0.08, cz);
       court.receiveShadow = true;
@@ -562,6 +565,12 @@ export class SportsAndFitnessManager {
     this.ready = true;
   }
 
+  setPreset(preset) {
+    if (!preset) return;
+    this.visDist = preset.sportsVisDist ?? 115;
+    this.animDist = preset.sportsAnimDist ?? 75;
+  }
+
   getCount() {
     return this.allNpcs.length;
   }
@@ -588,12 +597,12 @@ export class SportsAndFitnessManager {
     for (let i = 0; i < this.cricketMatches.length; i++) {
       const m = this.cricketMatches[i];
       const d = Math.hypot(m.cx - focusPos.x, m.cz - focusPos.z);
-      const vis = d < 140;
+      const vis = d < this.visDist;
       m.ball.visible = vis;
       [m.batsman, m.bowler, m.keeper, m.umpire, ...m.fielders.map((f) => f.npc)].forEach((n) => {
         if (n) n.group.visible = vis;
       });
-      if (!vis || d > 95) continue;
+      if (!vis || d > this.animDist) continue;
 
       m.phase = (m.phase + safeDt * 0.24) % 1; // ~4.1s full delivery cycle!
       const p = m.phase;
@@ -645,10 +654,10 @@ export class SportsAndFitnessManager {
     for (let i = 0; i < this.tennisMatches.length; i++) {
       const m = this.tennisMatches[i];
       const d = Math.hypot(m.cx - focusPos.x, m.cz - focusPos.z);
-      const vis = d < 140;
+      const vis = d < this.visDist;
       m.ball.visible = vis;
       [m.p1, m.p2, m.umpire].forEach((n) => { if (n) n.group.visible = vis; });
-      if (!vis || d > 95) continue;
+      if (!vis || d > this.animDist) continue;
 
       m.phase = (m.phase + safeDt * 0.55) % 2; // 0..1 goes P1->P2, 1..2 returns P2->P1!
       const goingRight = m.phase < 1;
