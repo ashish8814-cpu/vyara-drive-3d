@@ -179,17 +179,29 @@ function tuneMaterialsAndShadows(root, envIntensity = 1.25, opts = {}) {
           mat.emissiveMap.colorSpace = THREE.SRGBColorSpace;
           mat.emissiveMap.needsUpdate = true;
         }
-        // Keep skin, hair, clothing, and shoes matte (Avaturn exports metallicFactor: 1 with MR textures!)
-        const rawMetal = mat.metalness ?? 0;
+        // Keep hair cards solid & crisp against sky/fog without alpha-sort glitches
         const matName = (mat.name || '').toLowerCase();
+        if (/hair/.test(matName)) {
+          mat.alphaTest = 0.42;
+          mat.transparent = false;
+          mat.depthWrite = true;
+          mat.side = THREE.DoubleSide;
+          if ('metalness' in mat) mat.metalness = 0.0;
+          if ('roughness' in mat) mat.roughness = 0.88;
+          if ('envMapIntensity' in mat) mat.envMapIntensity = 0.32;
+          mat.needsUpdate = true;
+          return;
+        }
+        // Keep skin, clothing, and shoes matte (Avaturn exports metallicFactor: 1 with MR textures!)
+        const rawMetal = mat.metalness ?? 0;
         const isTrueAccent = /glass|lens|sunglass|chrome|buckle|watch|ring|eye/.test(matName);
         if (!isTrueAccent) {
-          if ('metalness' in mat) mat.metalness = Math.min(rawMetal, 0.04);
-          if ('roughness' in mat) mat.roughness = Math.max(mat.roughness ?? 0.72, 0.78);
+          if ('metalness' in mat) mat.metalness = Math.min(rawMetal, 0.02);
+          if ('roughness' in mat) mat.roughness = Math.max(mat.roughness ?? 0.72, 0.80);
           if ('specularIntensity' in mat && typeof mat.specularIntensity === 'number') {
-            mat.specularIntensity = Math.min(mat.specularIntensity, 0.22);
+            mat.specularIntensity = Math.min(mat.specularIntensity, 0.20);
           }
-          if ('envMapIntensity' in mat) mat.envMapIntensity = 0.42;
+          if ('envMapIntensity' in mat) mat.envMapIntensity = 0.46;
         } else if ('envMapIntensity' in mat) {
           mat.envMapIntensity = 1.15;
         }
@@ -421,11 +433,16 @@ export function cloneHumanNpcInstance(template, opts = {}) {
         m.map.colorSpace = THREE.SRGBColorSpace;
         m.map.needsUpdate = true;
       }
-      if ('color' in m) m.color.setHex(clothingTint);
+      if ('color' in m) {
+        m.color.setHex(clothingTint);
+        if (clothingTint !== 0xffffff) {
+          m.color.lerp(new THREE.Color(0xffffff), 0.35);
+        }
+      }
       if ('metalness' in m) m.metalness = 0.0;
       if ('roughness' in m) m.roughness = 0.85;
-      if ('specularIntensity' in m && typeof m.specularIntensity === 'number') m.specularIntensity = 0.16;
-      if ('envMapIntensity' in m) m.envMapIntensity = 0.38;
+      if ('specularIntensity' in m && typeof m.specularIntensity === 'number') m.specularIntensity = 0.14;
+      if ('envMapIntensity' in m) m.envMapIntensity = 0.42;
       m.needsUpdate = true;
       child.material = m;
     } else if (/hair/.test(mn)) {
@@ -434,10 +451,14 @@ export function cloneHumanNpcInstance(template, opts = {}) {
         m.map.colorSpace = THREE.SRGBColorSpace;
         m.map.needsUpdate = true;
       }
+      m.alphaTest = 0.42;
+      m.transparent = false;
+      m.depthWrite = true;
+      m.side = THREE.DoubleSide;
       if ('color' in m) m.color.setHex(hairTint);
       if ('metalness' in m) m.metalness = 0.0;
-      if ('roughness' in m) m.roughness = 0.9;
-      if ('envMapIntensity' in m) m.envMapIntensity = 0.3;
+      if ('roughness' in m) m.roughness = 0.88;
+      if ('envMapIntensity' in m) m.envMapIntensity = 0.32;
       m.needsUpdate = true;
       child.material = m;
     } else if (/body/.test(mn)) {

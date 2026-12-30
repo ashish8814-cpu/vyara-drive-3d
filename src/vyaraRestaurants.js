@@ -408,23 +408,49 @@ export class LivingCitySocialManager {
     ];
     gamHomeSpecs.forEach((h) => this._addNpc(template, { ...h, category: h.category || 'home', priority: h.p }));
 
-    // 3. WORKPLACES (Market bargaining, Custom Garage mechanics, Petrol Pump, Farms)
+    // 3. WORKPLACES (Toll Plaza, Market bargaining, Custom Garage, Petrol Pump, GIDC Industrial, Farms!)
     const cg = WORLD_CONFIG.landmarks.customGarage;
     const pp = WORLD_CONFIG.landmarks.petrolPump;
+    const tp = WORLD_CONFIG.landmarks.tollPlaza;
     const workSpecs = [
+      // NH-53 Toll Plaza staff (immediately visible near spawn!)
+      { x: tp.x - 10.6, z: tp.z + 2.8, rotY: Math.PI * 0.5, name: 'Toll Raju', place: 'NH-53 Toll', activityLabel: 'Directing Traffic', behavior: 'work', workMode: 'guard_wave', tint: 0xf97316, prop: 'hard_hat', p: 1 },
+      { x: tp.x + 10.6, z: tp.z - 2.6, rotY: -Math.PI * 0.5, name: 'Toll Mohan', place: 'NH-53 Toll', activityLabel: 'Lane Check', behavior: 'work', workMode: 'inspect', tint: 0xeab308, prop: 'hard_hat', p: 1 },
+      { x: tp.x - 12.2, z: tp.z + 10.5, rotY: 0.4, name: 'Kamla', place: 'NH-53 Shoulder', activityLabel: 'Road Sweeping', behavior: 'work', workMode: 'sweep', tint: 0xf5b8b8, prop: 'sweep', p: 2 },
+      { x: tp.x + 13.0, z: tp.z + 9.2, rotY: -Math.PI * 0.6, name: 'Chotu Bhai', place: 'Toll Chai Stall', activityLabel: 'Pouring Chai', behavior: 'work', workMode: 'cook_chai', tint: 0xf97316, prop: 'chai_cup', p: 2 },
+
+      // Vyara Market & Chowk vendors / crate workers / cleaners
       { x: 100.5, z: -85.0, rotY: 0, name: 'Paresh', place: 'Vyara Market', activityLabel: 'Bargaining & Chatting', behavior: 'work', workMode: 'shop_bargain', bubble: true, p: 1 },
       { x: 100.5, z: -83.6, rotY: Math.PI, name: 'Geeta', place: 'Vyara Market', activityLabel: 'Shopping', behavior: 'chatting', p: 1 },
+      { x: 93.2, z: -81.0, rotY: Math.PI * 0.5, name: 'Ramesh', place: 'Vyara Market', activityLabel: 'Unloading Crates', behavior: 'waiter', workMode: 'carry', tint: 0x38bdf8, prop: 'carry', route: [{ x: 93.2, z: -81.0 }, { x: 98.0, z: -81.0 }], p: 2 },
+      { x: 108.5, z: -88.2, rotY: 0.3, name: 'Meena', place: 'Sabzi Mandi', activityLabel: 'Selling Vegetables', behavior: 'work', workMode: 'shop_bargain', tint: 0xbfe5c4, p: 2 },
+      { x: 47.2, z: 37.5, rotY: -0.6, name: 'Harish', place: 'Vyara Chowk', activityLabel: 'Sweeping Footpath', behavior: 'work', workMode: 'sweep', tint: 0xf8d7a8, prop: 'sweep', p: 2 },
       { x: -6.0, z: 107.6, rotY: 0, name: 'Ashok', place: 'Sai Mall Shop', activityLabel: 'Shopkeeper', behavior: 'work', workMode: 'shop_bargain', p: 2 },
       { x: -6.0, z: 109.0, rotY: Math.PI, name: 'Trupti', place: 'Sai Mall Shop', activityLabel: 'Chatting', behavior: 'chatting', bubble: true, p: 2 },
+
       // Vyara Custom Garage mechanics safely beside entrance bay (clear of car entry lane!)
       { x: cg.x + 4.8, z: cg.z - 6.6, rotY: 0.4, name: 'Alpesh', place: 'Custom Garage', activityLabel: 'Mechanic Working', behavior: 'work', workMode: 'mechanic', tint: 0x1d4ed8, prop: 'hard_hat', p: 1 },
-      { x: cg.x + 6.3, z: cg.z - 6.2, rotY: -0.7, name: 'Manoj', place: 'Custom Garage', activityLabel: 'Inspecting Tools', behavior: 'work', workMode: 'weld', tint: 0x334155, p: 2 },
-      // Petrol Pump attendants
+      { x: cg.x + 6.3, z: cg.z - 6.2, rotY: -0.7, name: 'Manoj', place: 'Custom Garage', activityLabel: 'Welding Frame', behavior: 'work', workMode: 'weld', tint: 0x334155, prop: 'hard_hat', p: 2 },
+      { x: cg.x - 5.2, z: cg.z - 5.8, rotY: 1.1, name: 'Suresh', place: 'Custom Garage', activityLabel: 'Carrying Parts', behavior: 'work', workMode: 'carry', tint: 0x0f766e, prop: 'carry', p: 3 },
+
+      // Petrol Pump attendants & supervisor
       { x: pp.x - 3.6, z: pp.z + 1.4, rotY: 0, name: 'Naresh', place: 'Petrol Pump', activityLabel: 'Refuelling Duty', behavior: 'work', workMode: 'counter', tint: 0x2563eb, p: 1 },
       { x: pp.x + 3.6, z: pp.z + 1.4, rotY: 0, name: 'Bharat', place: 'Petrol Pump', activityLabel: 'Pump Attendant', behavior: 'work', workMode: 'counter', tint: 0x38bdf8, p: 2 },
-      // Peaceful Gam Farmers
+      { x: pp.x - 7.8, z: pp.z - 2.6, rotY: 0.5, name: 'Dilip', place: 'Petrol Pump', activityLabel: 'Checking Gauges', behavior: 'work', workMode: 'inspect', tint: 0x1e40af, p: 3 },
+
+      // Extra GIDC Industrial Area working crew (welders, dock crate loaders, safety inspectors!)
+      { x: 256.0, z: -38.0, rotY: -Math.PI * 0.5, name: 'Kishore', place: 'GIDC Unit 1', activityLabel: 'Textile Loom Duty', behavior: 'work', workMode: 'mechanic', tint: 0x1d4ed8, prop: 'hard_hat', p: 1 },
+      { x: 263.5, z: -48.0, rotY: 0, name: 'Vinod', place: 'GIDC Unit 2', activityLabel: 'Loading Pallets', behavior: 'waiter', workMode: 'carry', tint: 0x0f766e, prop: 'carry', route: [{ x: 263.5, z: -48.0 }, { x: 268.0, z: -48.0 }], p: 1 },
+      { x: 258.0, z: -60.5, rotY: Math.PI * 0.4, name: 'Govind', place: 'GIDC Unit 3', activityLabel: 'Steel Welding', behavior: 'work', workMode: 'weld', tint: 0x334155, prop: 'hard_hat', p: 2 },
+      { x: 245.5, z: -53.0, rotY: -0.6, name: 'Hemant', place: 'GIDC Main Gate', activityLabel: 'Safety Supervisor', behavior: 'work', workMode: 'binoculars', tint: 0xf97316, prop: 'binoculars', p: 2 },
+      { x: 271.5, z: -32.0, rotY: Math.PI, name: 'Rakesh', place: 'GIDC Unit 4', activityLabel: 'Dairy Dispatch', behavior: 'work', workMode: 'carry', tint: 0x38bdf8, prop: 'carry', p: 3 },
+      { x: 274.0, z: -58.0, rotY: -1.2, name: 'Bhavesh', place: 'GIDC Unit 5', activityLabel: 'Auto Assembly', behavior: 'work', workMode: 'mechanic', tint: 0x1e40af, prop: 'hard_hat', p: 3 },
+
+      // Peaceful Gam Farmers & Village Workers
       { x: 224, z: 205, rotY: 1.1, name: 'Jignesh', place: 'Gam Farm', activityLabel: 'Farming Crops', behavior: 'work', workMode: 'farm', tint: 0xf8d7a8, p: 1 },
       { x: 258, z: 193, rotY: -0.9, name: 'Rina', place: 'Gam Farm', activityLabel: 'Farming Crops', behavior: 'work', workMode: 'farm', tint: 0xbfe5c4, p: 3 },
+      { x: 230, z: 218, rotY: 0.3, name: 'Shambu', place: 'Gam Field', activityLabel: 'Watering Crops', behavior: 'work', workMode: 'water_plants', tint: 0xf7e39d, prop: 'water_plants', p: 2 },
+      { x: 248, z: 199, rotY: -0.8, name: 'Rekha', place: 'Gam Courtyard', activityLabel: 'Sweeping Path', behavior: 'work', workMode: 'sweep', tint: 0xf5b8b8, prop: 'sweep', p: 3 },
     ];
     workSpecs.forEach((w) => this._addNpc(template, { ...w, category: 'work_gidc_market', priority: w.p }));
 
@@ -435,6 +461,8 @@ export class LivingCitySocialManager {
       { x: -34, z: -286.6, rotY: Math.PI, name: 'Shankar', place: 'Nariyal Stall', activityLabel: 'Serving Coconuts', behavior: 'work', workMode: 'shop_bargain', tint: 0x10b981, p: 1 },
       { x: -33.4, z: -288.1, rotY: -0.2, name: 'Smita', place: 'Nariyal Stall', activityLabel: 'Chatting', behavior: 'chatting', bubble: true, p: 2 },
       { x: -34.8, z: -288.3, rotY: 0.35, name: 'Gaurav', place: 'Nariyal Stall', activityLabel: 'Chatting', behavior: 'chatting', p: 3 },
+      { x: 38.0, z: -287.2, rotY: Math.PI, name: 'Sunil', place: 'Beach Corn Stall', activityLabel: 'Roasting Corn', behavior: 'work', workMode: 'cook_chai', tint: 0xfacc15, p: 2 },
+      { x: -16.0, z: -294.0, rotY: 0.6, name: 'Mohan', place: 'Sea Beach', activityLabel: 'Cleaning Sand', behavior: 'work', workMode: 'sweep', tint: 0x0f766e, prop: 'sweep', p: 3 },
       // Friends seated relaxing under beach umbrellas
       { x: -62.7, z: -290.5, rotY: Math.PI * 0.5, name: 'Neha', place: 'Sea Beach', activityLabel: 'Relaxing & Chatting', behavior: 'sitting_chatting', bubble: true, p: 1 },
       { x: -61.3, z: -290.5, rotY: -Math.PI * 0.5, name: 'Raj', place: 'Sea Beach', activityLabel: 'Relaxing & Chatting', behavior: 'sitting_chatting', p: 1 },

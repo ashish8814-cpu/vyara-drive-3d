@@ -704,7 +704,7 @@ export class TrafficManager {
   setDensity(mode) {
     const next = mode === 'low' || mode === 'high' ? mode : 'medium';
     this.density = next;
-    const activeTarget = next === 'low' ? 14 : (next === 'high' ? this.vehicles.length : 26);
+    const activeTarget = next === 'low' ? 22 : (next === 'high' ? this.vehicles.length : 38);
     for (let i = 0; i < this.vehicles.length; i++) {
       const v = this.vehicles[i];
       if (v.mode !== 'ai') {
@@ -922,50 +922,74 @@ export class TrafficManager {
       { x: 198, z: 168 },
     ]);
 
-    // Full varied Indian traffic pack (36 total pooled; Low=14, Medium=26, High=36!)
-    // Ordered so first 14 & first 26 always keep rich variety across every class!
+    // Coastal Sea Beach Boulevard (strictly along paved palm-lined asphalt road Z = -274!)
+    const coastalRoute = this.buildCustomRoute([
+      { x: -112, z: -274 },
+      { x: -12, z: -274 },
+      { x: 112, z: -274 },
+      { x: -12, z: -274 },
+    ]);
+
+    // Full varied Indian traffic pack (52 total pooled; Low=22, Medium=38, High=52!)
+    // Ordered so first 22 & first 38 always keep rich variety across every class & zone!
     const roster = [
-      // === CORE 14 (Low + Medium + High) ===
+      // === CORE 22 (Low + Medium + High) ===
       { type: 'bus', dir: 1, frac: 0.56, speed: 13.8, brand: 'GSRTC EXPRESS', route: 'VYARA • SURAT', color: '#c2410c', stripe: '#fef3c7', plate: 'GJ 18 Z 9901', isCommuterBus: true },
       { type: 'bus', dir: -1, frac: 0.39, speed: 13.5, brand: 'GSRTC VOLVO', route: 'SONGADH • BARDOLI', color: '#991b1b', stripe: '#e2e8f0', plate: 'GJ 18 BT 4402', isCommuterBus: true },
-      { type: 'bus', dir: 1, frac: 0.34, speed: 11.2, brand: 'GIDC SHUTTLE', route: 'GAM • VYARA • GIDC', color: '#0369a1', stripe: '#facc15', plate: 'GJ 26 G 2026', customRoute: gidcBusRoute, laneOff: 0, isCommuterBus: true },
+      { type: 'bus', dir: 1, frac: 0.34, speed: 11.2, brand: 'GIDC SHUTTLE', route: 'GAM • VYARA • GIDC', color: '#0369a1', stripe: '#facc15', plate: 'GJ 26 G 2026', customRoute: gidcBusRoute, laneOff: -2.1, isCommuterBus: true },
       { type: 'truck', dir: 1, frac: 0.38, speed: 12.2, side: '#1e40af', rear: '#9a1c1c', plate: 'GJ 03 TR 8812' },
       { type: 'auto', dir: 1, frac: 0.08, speed: 10.5, plate: 'GJ 26 AU 4821' },
       { type: 'car', dir: 1, frac: 0.22, speed: 16.5, color: 0xf4f4f5, plate: 'GJ 26 CD 1209' },
-      { type: 'bike', dir: 1, frac: 0.02, speed: 14.5, plate: 'GJ 26 BK 1044', laneOff: -6.1 },
-      { type: 'scooty', dir: -1, frac: 0.14, speed: 11.2, plate: 'GJ 26 SC 4421', laneOff: 6.1 },
+      { type: 'bike', dir: 1, frac: 0.02, speed: 14.5, plate: 'GJ 26 BK 1044', laneOff: -6.3 },
+      { type: 'scooty', dir: -1, frac: 0.14, speed: 11.2, plate: 'GJ 26 SC 4421', laneOff: 6.3 },
       { type: 'suv', dir: -1, frac: 0.52, speed: 16.8, color: 0x1e293b, plate: 'GJ 26 SU 8801' },
-      { type: 'tempo', dir: 1, frac: 0.12, speed: 11.0, color: 0xf8fafc, plate: 'GJ 26 TM 3102', customRoute: marketGidcTempoRoute, laneOff: -2.0 },
+      { type: 'tempo', dir: 1, frac: 0.12, speed: 11.0, color: 0xf8fafc, plate: 'GJ 26 TM 3102', customRoute: marketGidcTempoRoute, laneOff: -2.1 },
       { type: 'tractor', dir: 1, frac: 0.18, speed: 5.8, color: 0x15803d, plate: 'GJ 26 TR 0918', customRoute: gamFarmRoute, laneOff: -1.1 },
-      { type: 'bicycle', dir: 1, frac: 0.55, speed: 4.4, color: 0x0f766e, customRoute: gamRoute, laneOff: -2.5 },
-      { type: 'sportbike', dir: 1, frac: 0.68, speed: 20.5, color: 0xdc2626, plate: 'GJ 26 SB 9991', laneOff: -4.2 },
+      { type: 'bicycle', dir: 1, frac: 0.55, speed: 4.4, color: 0x0f766e, customRoute: gamRoute, laneOff: -2.6 },
+      { type: 'sportbike', dir: 1, frac: 0.68, speed: 20.5, color: 0xdc2626, plate: 'GJ 26 SB 9991', laneOff: -3.2 },
       { type: 'truck', dir: -1, frac: 0.04, speed: 11.8, side: '#0f766e', rear: '#7c2d12', plate: 'RJ 14 GC 4520' },
-
-      // === MEDIUM EXTRA +12 (Total 26) ===
       { type: 'taxi', dir: 1, frac: 0.74, speed: 15.8, color: 0xf8fafc, plate: 'MH 01 TX 3304' },
       { type: 'auto', dir: -1, frac: 0.21, speed: 10.2, plate: 'GJ 06 AU 2099' },
       { type: 'car', dir: -1, frac: 0.57, speed: 17.0, color: 0x2563eb, plate: 'GJ 26 AQ 8190' },
-      { type: 'bike', dir: 1, frac: 0.28, speed: 13.8, customRoute: cityRoute, laneOff: -2.2 },
-      { type: 'scooty', dir: 1, frac: 0.72, speed: 10.6, customRoute: cityRoute, laneOff: -2.5 },
-      { type: 'auto', dir: 1, frac: 0.15, speed: 8.6, plate: 'GJ 26 CT 1104', customRoute: cityRoute, laneOff: -1.8 },
-      { type: 'car', dir: 1, frac: 0.58, speed: 10.2, color: 0xfbbf24, plate: 'GJ 26 CT 7721', customRoute: cityRoute, laneOff: -1.8 },
-      { type: 'auto', dir: 1, frac: 0.25, speed: 7.4, plate: 'GJ 26 GM 0412', customRoute: gamRoute, laneOff: -1.8 },
-      { type: 'scooty', dir: 1, frac: 0.64, speed: 9.2, customRoute: gamRoute, laneOff: -2.1 },
-      { type: 'tempo', dir: 1, frac: 0.60, speed: 10.8, color: 0xe2e8f0, plate: 'GJ 26 TM 7711', customRoute: marketGidcTempoRoute, laneOff: -2.0 },
       { type: 'suv', dir: 1, frac: 0.84, speed: 16.4, color: 0xf8fafc, plate: 'GJ 05 SU 2219' },
-      { type: 'truck', dir: -1, frac: 0.74, speed: 12.0, side: '#7c2d12', rear: '#1e3a8a', plate: 'GJ 01 TR 5540' },
+      { type: 'auto', dir: 1, frac: 0.15, speed: 8.6, plate: 'GJ 26 CT 1104', customRoute: cityRoute, laneOff: -2.0 },
+      { type: 'car', dir: 1, frac: 0.58, speed: 10.2, color: 0xfbbf24, plate: 'GJ 26 CT 7721', customRoute: cityRoute, laneOff: -2.0 },
+      { type: 'truck', dir: 1, frac: 0.94, speed: 11.6, side: '#b45309', rear: '#7f1d1d', plate: 'GJ 05 TR 7729' },
+      { type: 'auto', dir: 1, frac: 0.12, speed: 9.2, plate: 'GJ 26 CB 4401', customRoute: coastalRoute, laneOff: -2.0 },
 
-      // === HIGH EXTRA +10 (Total 36) ===
+      // === MEDIUM EXTRA +16 (Total 38) ===
+      { type: 'bike', dir: 1, frac: 0.28, speed: 13.8, customRoute: cityRoute, laneOff: -2.8 },
+      { type: 'scooty', dir: 1, frac: 0.72, speed: 10.6, customRoute: cityRoute, laneOff: -2.9 },
+      { type: 'auto', dir: 1, frac: 0.25, speed: 7.4, plate: 'GJ 26 GM 0412', customRoute: gamRoute, laneOff: -1.9 },
+      { type: 'scooty', dir: 1, frac: 0.64, speed: 9.2, customRoute: gamRoute, laneOff: -2.2 },
+      { type: 'tempo', dir: 1, frac: 0.60, speed: 10.8, color: 0xe2e8f0, plate: 'GJ 26 TM 7711', customRoute: marketGidcTempoRoute, laneOff: -2.1 },
+      { type: 'truck', dir: -1, frac: 0.74, speed: 12.0, side: '#7c2d12', rear: '#1e3a8a', plate: 'GJ 01 TR 5540' },
+      { type: 'car', dir: 1, frac: 0.45, speed: 16.0, color: 0xdc2626, plate: 'GJ 26 CD 5510' },
+      { type: 'car', dir: -1, frac: 0.88, speed: 15.6, color: 0x0f766e, plate: 'GJ 05 CD 9031' },
+      { type: 'bus', dir: 1, frac: 0.14, speed: 12.6, brand: 'GSRTC LOCAL', route: 'VYARA • NAVSARI', color: '#15803d', stripe: '#fef9c3', plate: 'GJ 18 Z 3307', isCommuterBus: true },
+      { type: 'suv', dir: 1, frac: 0.44, speed: 11.4, color: 0x334155, plate: 'GJ 26 CB 8820', customRoute: coastalRoute, laneOff: -2.0 },
+      { type: 'bike', dir: 1, frac: 0.78, speed: 12.8, plate: 'GJ 26 CB 2104', customRoute: coastalRoute, laneOff: -2.8 },
+      { type: 'auto', dir: 1, frac: 0.62, speed: 10.4, plate: 'GJ 26 AU 7105' },
+      { type: 'tempo', dir: -1, frac: 0.48, speed: 11.6, color: 0xfef08a, plate: 'GJ 26 TM 2208', laneOff: 5.1 },
+      { type: 'bike', dir: 1, frac: 0.82, speed: 14.0, plate: 'GJ 26 BK 6612', laneOff: -6.3 },
+      { type: 'suv', dir: -1, frac: 0.66, speed: 16.2, color: 0x475569, plate: 'GJ 05 SU 7742' },
+      { type: 'taxi', dir: -1, frac: 0.30, speed: 15.2, color: 0xf8fafc, plate: 'GJ 26 TX 5091' },
+
+      // === HIGH EXTRA +14 (Total 52) ===
       { type: 'auto', dir: 1, frac: 0.90, speed: 10.8, plate: 'GJ 05 AU 6120' },
       { type: 'taxi', dir: -1, frac: 0.89, speed: 15.4, color: 0xfef9c3, plate: 'GJ 01 TX 1122' },
-      { type: 'bike', dir: -1, frac: 0.30, speed: 14.8, laneOff: 6.1 },
-      { type: 'sportbike', dir: -1, frac: 0.78, speed: 21.0, color: 0x2563eb, laneOff: 4.3 },
-      { type: 'scooty', dir: 1, frac: 0.45, speed: 11.4, laneOff: -6.2 },
-      { type: 'bike', dir: 1, frac: 0.38, speed: 10.2, customRoute: marketGidcTempoRoute, laneOff: -2.6 },
-      { type: 'bicycle', dir: 1, frac: 0.42, speed: 4.2, color: 0x111827, customRoute: cityRoute, laneOff: -3.2 },
-      { type: 'suv', dir: 1, frac: 0.42, speed: 11.0, color: 0x3b5239, plate: 'GJ 26 SU 5102', customRoute: cityRoute, laneOff: -1.8 },
-      { type: 'bike', dir: -1, frac: 0.62, speed: 13.6, laneOff: 6.2 },
-      { type: 'tempo', dir: 1, frac: 0.16, speed: 11.2, color: 0xfef08a, plate: 'GJ 26 TM 9012', laneOff: -5.4 },
+      { type: 'bike', dir: -1, frac: 0.30, speed: 14.8, laneOff: 6.3 },
+      { type: 'sportbike', dir: -1, frac: 0.78, speed: 21.0, color: 0x2563eb, laneOff: 3.4 },
+      { type: 'scooty', dir: 1, frac: 0.45, speed: 11.4, laneOff: -6.3 },
+      { type: 'bike', dir: 1, frac: 0.38, speed: 10.2, customRoute: marketGidcTempoRoute, laneOff: -2.8 },
+      { type: 'bicycle', dir: 1, frac: 0.42, speed: 4.2, color: 0x111827, customRoute: cityRoute, laneOff: -3.4 },
+      { type: 'suv', dir: 1, frac: 0.42, speed: 11.0, color: 0x3b5239, plate: 'GJ 26 SU 5102', customRoute: cityRoute, laneOff: -2.0 },
+      { type: 'bike', dir: -1, frac: 0.62, speed: 13.6, laneOff: 6.3 },
+      { type: 'tempo', dir: 1, frac: 0.16, speed: 11.2, color: 0xfef08a, plate: 'GJ 26 TM 9012', laneOff: -5.1 },
+      { type: 'truck', dir: 1, frac: 0.70, speed: 11.2, side: '#4c1d95', rear: '#9a3412', plate: 'MH 04 TR 6621' },
+      { type: 'scooty', dir: 1, frac: 0.25, speed: 10.4, plate: 'GJ 26 CB 9914', customRoute: coastalRoute, laneOff: -2.8 },
+      { type: 'car', dir: -1, frac: 0.09, speed: 16.0, color: 0xe2e8f0, plate: 'GJ 26 CD 4092' },
+      { type: 'bus', dir: -1, frac: 0.80, speed: 12.8, brand: 'VYARA EXPRESS', route: 'SURAT • AHWA', color: '#0f766e', stripe: '#facc15', plate: 'GJ 18 Z 5518', isCommuterBus: true },
     ];
 
     const displayNames = {
@@ -981,6 +1005,21 @@ export class TrafficManager {
       tempo: 'Delivery Tempo',
       tractor: 'Farm Tractor',
       bicycle: 'Roadster Bicycle',
+    };
+
+    const classMass = {
+      bus: 12.0,
+      truck: 10.5,
+      tractor: 7.0,
+      tempo: 3.4,
+      suv: 2.3,
+      car: 1.5,
+      taxi: 1.5,
+      auto: 0.85,
+      bike: 0.35,
+      sportbike: 0.35,
+      scooty: 0.3,
+      bicycle: 0.15,
     };
 
     roster.forEach((spec, idx) => {
@@ -1010,14 +1049,38 @@ export class TrafficManager {
       const routeLen = spec.customRoute ? spec.customRoute.totalLength : this.totalLength;
       // Strict Indian LEFT-hand lane offset!
       const laneOff = spec.laneOff !== undefined ? spec.laneOff : (spec.dir > 0 ? -4.9 : 4.9);
+      let initS = spec.frac * routeLen;
+      const initSample = this.sampleLoop(initS, spec.customRoute || null);
+      let ix = initSample.x + initSample.rx * laneOff;
+      let iz = initSample.z + initSample.rz * laneOff;
+      let iyaw = Math.atan2(initSample.tx * spec.dir, initSample.tz * spec.dir);
+
+      // De-overlap initial spawn along route so NO two vehicles start clipped inside each other!
+      for (let attempt = 0; attempt < 8; attempt++) {
+        let overlaps = false;
+        for (let prev = 0; prev < this.vehicles.length; prev++) {
+          const o = this.vehicles[prev];
+          if (resolveObb2D(ix, iz, iyaw, built.halfWidth ?? fp.hw, built.halfLength ?? fp.hl, o.x, o.z, o.yaw, o.halfWidth, o.halfLength)) {
+            overlaps = true;
+            break;
+          }
+        }
+        if (!overlaps) break;
+        initS = (initS - spec.dir * 12 + routeLen) % routeLen;
+        const sm = this.sampleLoop(initS, spec.customRoute || null);
+        ix = sm.x + sm.rx * laneOff;
+        iz = sm.z + sm.rz * laneOff;
+        iyaw = Math.atan2(sm.tx * spec.dir, sm.tz * spec.dir);
+      }
 
       this.scene.add(built.mesh);
       this.vehicles.push({
         ...built,
         halfWidth: built.halfWidth ?? fp.hw,
         halfLength: built.halfLength ?? fp.hl,
+        mass: classMass[spec.type] || 1.5,
         densityRank: idx,
-        activeByDensity: idx < 26, // default Medium
+        activeByDensity: idx < 38, // default Medium = 38 lively vehicles!
         type: spec.type,
         isTwoWheeler: TWO_WHEELER_TYPES.has(spec.type),
         plate: spec.plate || '',
@@ -1030,21 +1093,23 @@ export class TrafficManager {
         mode: 'ai', // 'ai' | 'parked' | 'player'
         dir: spec.dir,
         customRoute: spec.customRoute || null,
-        s: spec.frac * routeLen,
+        s: initS,
         baseSpeed: spec.speed,
         speed: spec.speed,
         baseLaneOffset: laneOff,
         laneOffset: laneOff,
+        sepX: 0,
+        sepZ: 0,
         yieldTimer: 0,
         stuckTimer: 0,
         deadlockReverseTimer: 0,
         wobbleTimer: 0,
         leanAngle: 0,
-        prevYaw: 0,
-        x: 0,
-        y: 0,
-        z: 0,
-        yaw: 0,
+        prevYaw: iyaw,
+        x: ix,
+        y: sampleHeight(ix, iz, false),
+        z: iz,
+        yaw: iyaw,
         pitch: 0,
         bumpCooldown: 0,
       });
@@ -1137,7 +1202,7 @@ export class TrafficManager {
     }
   }
 
-  update(dt, nightFactor, playerCar, playerOnFoot, hornActive, onCollision, parkedPersonalPos = null, onHorn = null, railwaySystem = null, npcPhysics = null) {
+  update(dt, nightFactor, playerCar, playerOnFoot, hornActive, onCollision, parkedPersonalPos = null, onHorn = null, railwaySystem = null, npcPhysics = null, prevCarX = null, prevCarZ = null) {
     this.headMat.emissiveIntensity = 0.4 + nightFactor * 2.5;
     this.tailMat.emissiveIntensity = 0.4 + nightFactor * 1.9;
 
@@ -1146,47 +1211,21 @@ export class TrafficManager {
     const pHW = playerCar?.d ? (playerCar.d.width || 2.0) * 0.5 : 1.0;
     const pHL = playerCar?.d ? (playerCar.d.length || 4.4) * 0.5 : 2.2;
     const hasPlayerCar = !!(playerCar && (!playerOnFoot || !playerOnFoot.active));
+    const pMass = playerCar?.spec?.id === 'bus' ? 12 : (playerCar?.spec?.id === 'truck' ? 10.5 : (playerCar?.spec?.id === 'thar' ? 2.4 : (playerCar?.spec?.isTwoWheeler ? 0.4 : 1.65)));
 
+    // --- PASS 1: AI steering, traffic rules, look-ahead braking & spline step ---
     for (let i = 0; i < this.vehicles.length; i++) {
       const v = this.vehicles[i];
       v.bumpCooldown = Math.max(0, v.bumpCooldown - dt);
       v.wobbleTimer = Math.max(0, (v.wobbleTimer || 0) - dt);
+      v._collidedThisFrame = false;
 
       if (v.mode === 'player') continue;
       if (v.activeByDensity === false && v.mode === 'ai') {
         v.mesh.visible = false;
         continue;
       }
-
-      // Parked hijacked vehicle stays solid via rotated 2D OBB!
-      if (v.mode === 'parked') {
-        const distToFocus = focus ? Math.hypot(v.x - focus.x, v.z - focus.z) : 0;
-        v.mesh.visible = distToFocus < 320;
-        if (hasPlayerCar) {
-          const hit = resolveObb2D(playerCar.x, playerCar.z, playerCar.yaw, pHW, pHL, v.x, v.z, v.yaw, v.halfWidth, v.halfLength);
-          if (hit) {
-            playerCar.x += hit.nx * hit.overlap * 1.02;
-            playerCar.z += hit.nz * hit.overlap * 1.02;
-            const impact = playerCar.vx * hit.nx + playerCar.vz * hit.nz;
-            if (impact < 0) {
-              playerCar.vx += hit.nx * (-impact * 1.18);
-              playerCar.vz += hit.nz * (-impact * 1.18);
-              if (v.bumpCooldown <= 0 && onCollision) {
-                v.bumpCooldown = 0.28;
-                onCollision({
-                  strength: Math.min(1, Math.abs(impact) / 16),
-                  impactSpeed: Math.abs(impact),
-                  side: 'front',
-                  hitX: (playerCar.x + v.x) * 0.5,
-                  hitY: playerCar.y + 0.65,
-                  hitZ: (playerCar.z + v.z) * 0.5,
-                });
-              }
-            }
-          }
-        }
-        continue;
-      }
+      if (v.mode === 'parked') continue;
 
       v.hornCooldown = Math.max(0, (v.hornCooldown || 0) - dt);
       v.overtakeHold = Math.max(0, (v.overtakeHold || 0) - dt);
@@ -1201,7 +1240,7 @@ export class TrafficManager {
       let targetSpeed = v.baseSpeed;
       let laneShift = 0;
       let shouldHonk = false;
-      const lookAhead = (v.type === 'truck' || v.type === 'bus' || v.type === 'tractor') ? 22.0 : (v.isTwoWheeler ? 14.0 : 17.5);
+      const lookAhead = (v.type === 'truck' || v.type === 'bus' || v.type === 'tractor') ? 22.0 : (v.isTwoWheeler ? 14.0 : 18.0);
 
       // Stop behind closed railway phatak gates
       if (railwaySystem?.isBlockedByPhatak?.(v.x, v.z, fwdXNow, fwdZNow)) {
@@ -1276,18 +1315,19 @@ export class TrafficManager {
         return obsSide * (v.dir > 0 ? 1 : -1) > 0.35 ? towardShoulder : towardCenter;
       };
 
-      // CROSS-ROUTE AI-vs-AI forward look-ahead braking & smart overtaking (2.5m–5m buffer!)
+      // CROSS-ROUTE AI-vs-AI forward look-ahead braking & smart overtaking (height-aware!)
       let blockedByVehicle = false;
       for (let j = 0; j < this.vehicles.length; j++) {
         if (i === j) continue;
         const other = this.vehicles[j];
         if (other.activeByDensity === false && other.mode === 'ai') continue;
+        if (Math.abs((v.y || 0) - (other.y || 0)) > 3.0) continue;
         const odx = other.x - v.x;
         const odz = other.z - v.z;
         const oAhead = odx * fwdXNow + odz * fwdZNow;
-        if (oAhead < -2.5 || oAhead > v.halfLength + other.halfLength + lookAhead) continue;
+        if (oAhead < -1.5 || oAhead > v.halfLength + other.halfLength + lookAhead) continue;
         const oSide = odx * rightXNow + odz * rightZNow;
-        const lateralPad = v.halfWidth + other.halfWidth + 0.72;
+        const lateralPad = v.halfWidth + other.halfWidth + 0.78;
         if (Math.abs(oSide) > lateralPad) continue;
 
         const gap = oAhead - (v.halfLength + other.halfLength);
@@ -1297,30 +1337,56 @@ export class TrafficManager {
           blockedByVehicle = true;
           if (v.hornCooldown <= 0 && other.mode !== 'ai') shouldHonk = true;
         } else if (other.mode === 'ai' && other.customRoute === v.customRoute && other.dir === v.dir) {
-          if (other.speed < v.baseSpeed * 0.78 && gap < 12) {
+          if (other.speed < v.baseSpeed * 0.78 && gap < 13) {
             laneShift = pickPassSide(oSide);
-            v.overtakeHold = 1.0;
-            targetSpeed = Math.min(targetSpeed, Math.max(other.speed + 2.2, v.baseSpeed * 0.76));
+            v.overtakeHold = 1.1;
+            targetSpeed = Math.min(targetSpeed, Math.max(other.speed + 1.8, v.baseSpeed * 0.75));
           } else {
-            targetSpeed = Math.min(targetSpeed, Math.max(0, other.speed * 0.9));
+            targetSpeed = Math.min(targetSpeed, Math.max(0, other.speed * 0.92));
           }
         } else {
-          // Cross-route or parked vehicle ahead — slow down cleanly & gently yield/overtake!
-          if (other.speed < 2.0) {
+          if (other.speed < 2.2) {
             laneShift = pickPassSide(oSide);
             v.overtakeHold = 1.25;
             if (gap < 10) shouldHonk = true;
           }
-          targetSpeed = Math.min(targetSpeed, Math.max(0, (gap - stopBuffer) * 0.9));
-          if (gap < stopBuffer + 1.5) blockedByVehicle = true;
+          targetSpeed = Math.min(targetSpeed, Math.max(0, (gap - stopBuffer) * 0.85));
+          if (gap < stopBuffer + 1.8) blockedByVehicle = true;
         }
       }
 
-      // Anti-deadlock timer: if nose-to-nose blocked > 4.0s, higher-index yields/reverses slightly!
+      // Forward look-ahead for commuter motorcycles/scooties so buses/trucks don't plow straight through them!
+      if (this.commuterBikes.length > 0 && targetSpeed > 0) {
+        for (let bIdx = 0; bIdx < this.commuterBikes.length; bIdx++) {
+          const b = this.commuterBikes[bIdx];
+          if (!b.visible) continue;
+          const bx = b.colX ?? b.x;
+          const bz = b.colZ ?? b.z;
+          if (Math.abs((v.y || 0) - (b.y || 0)) > 2.5) continue;
+          const bdx = bx - v.x;
+          const bdz = bz - v.z;
+          const bAhead = bdx * fwdXNow + bdz * fwdZNow;
+          if (bAhead < 0 || bAhead > v.halfLength + 1.1 + lookAhead * 0.85) continue;
+          const bSide = bdx * rightXNow + bdz * rightZNow;
+          if (Math.abs(bSide) > v.halfWidth + 0.95) continue;
+          const bGap = bAhead - (v.halfLength + 1.1);
+          if (bGap <= 3.0) {
+            targetSpeed = 0;
+            blockedByVehicle = true;
+            shouldHonk = true;
+          } else {
+            laneShift = pickPassSide(bSide);
+            v.overtakeHold = 0.8;
+            targetSpeed = Math.min(targetSpeed, Math.max(0, bGap * 0.9));
+          }
+        }
+      }
+
+      // Anti-deadlock timer: if nose-to-nose blocked > 3.6s, yield sideways & reverse briefly
       if (blockedByVehicle && v.speed < 0.8 && (v.busDwellTimer || 0) <= 0) {
         v.stuckTimer = (v.stuckTimer || 0) + dt;
-        if (v.stuckTimer > 4.0) {
-          v.deadlockReverseTimer = 1.15;
+        if (v.stuckTimer > 3.6) {
+          v.deadlockReverseTimer = 1.05;
           v.stuckTimer = 0;
           v.laneOffset += v.dir > 0 ? -1.4 : 1.4;
         }
@@ -1404,109 +1470,163 @@ export class TrafficManager {
         v.laneOffset += (v.baseLaneOffset - v.laneOffset) * Math.min(1, dt * 1.85);
       }
 
-      // Wobble slowdown if gently bumped recently
       if (v.wobbleTimer > 0) targetSpeed *= 0.35;
 
       if (v.deadlockReverseTimer > 0) {
         v.deadlockReverseTimer -= dt;
         v.speed = -2.2;
       } else {
-        const accelRate = targetSpeed < v.speed ? 6.4 : 2.8;
+        const accelRate = targetSpeed < v.speed ? 7.2 : 2.8;
         v.speed += (targetSpeed - v.speed) * Math.min(1, dt * accelRate);
       }
       v.s = (v.s + v.dir * v.speed * dt + vL) % vL;
 
       const sample = this.sampleLoop(v.s, vRoute);
-      v.x = sample.x + sample.rx * v.laneOffset;
-      v.z = sample.z + sample.rz * v.laneOffset;
+      // Apply persistent damped separation offset so collisions NEVER snap back next frame!
+      v.sepX = (v.sepX || 0) * Math.exp(-2.4 * dt);
+      v.sepZ = (v.sepZ || 0) * Math.exp(-2.4 * dt);
+      v.x = sample.x + sample.rx * v.laneOffset + v.sepX;
+      v.z = sample.z + sample.rz * v.laneOffset + v.sepZ;
       const fwdX = sample.tx * v.dir;
       const fwdZ = sample.tz * v.dir;
+      v.fwdX = fwdX;
+      v.fwdZ = fwdZ;
       v.prevYaw = v.yaw || Math.atan2(fwdX, fwdZ);
       v.yaw = Math.atan2(fwdX, fwdZ);
 
-      // Update per-vehicle working brake lights!
       if (v.brakeMat) {
         const isBrakingNow = targetSpeed < v.speed - 0.8 || v.speed < 0.6;
         v.brakeMat.emissiveIntensity = isBrakingNow ? 3.0 : (0.38 + nightFactor * 1.5);
       }
+    }
 
-      // HARD AI-vs-AI & parked-vehicle solid rotated OBB separation safety net!
-      for (let j = 0; j < i; j++) {
-        const other = this.vehicles[j];
-        if (other.mode === 'player' || (other.activeByDensity === false && other.mode === 'ai')) continue;
-        const hit = resolveObb2D(v.x, v.z, v.yaw, v.halfWidth, v.halfLength, other.x, other.z, other.yaw, other.halfWidth, other.halfLength);
-        if (hit) {
-          const share = other.mode === 'parked' ? 1.0 : 0.5;
-          v.x += hit.nx * hit.overlap * share;
-          v.z += hit.nz * hit.overlap * share;
-          if (other.mode === 'ai') {
-            other.x -= hit.nx * hit.overlap * 0.5;
-            other.z -= hit.nz * hit.overlap * 0.5;
+    // Helper: persistently push an AI vehicle so next frame does NOT snap back into overlap!
+    const pushAiPersist = (veh, dx, dz) => {
+      if (veh.mode !== 'ai') return;
+      veh.x += dx;
+      veh.z += dz;
+      const vL = veh.customRoute ? veh.customRoute.totalLength : L;
+      const along = (dx * (veh.fwdX || Math.sin(veh.yaw)) + dz * (veh.fwdZ || Math.cos(veh.yaw))) * veh.dir;
+      veh.s = (veh.s + along * 0.72 + vL) % vL;
+      // Only store the lateral/residual displacement in sepX/sepZ (clamped safely)
+      const perpX = dx - (veh.fwdX || 0) * (along * veh.dir * 0.72);
+      const perpZ = dz - (veh.fwdZ || 0) * (along * veh.dir * 0.72);
+      veh.sepX = Math.max(-5.5, Math.min(5.5, (veh.sepX || 0) + perpX));
+      veh.sepZ = Math.max(-5.5, Math.min(5.5, (veh.sepZ || 0) + perpZ));
+      veh._collidedThisFrame = true;
+    };
+
+    // --- PASS 2: 2-Iteration Solid Rotated 2D OBB Separation (AI-vs-AI, AI-vs-Parked, AI-vs-CommuterBikes) ---
+    for (let iter = 0; iter < 2; iter++) {
+      for (let i = 0; i < this.vehicles.length; i++) {
+        const v = this.vehicles[i];
+        if (v.mode === 'player' || (v.activeByDensity === false && v.mode === 'ai')) continue;
+
+        for (let j = i + 1; j < this.vehicles.length; j++) {
+          const o = this.vehicles[j];
+          if (o.mode === 'player' || (o.activeByDensity === false && o.mode === 'ai')) continue;
+          if (v.mode === 'parked' && o.mode === 'parked') continue;
+          if (Math.abs((v.y || 0) - (o.y || 0)) > 3.0) continue;
+
+          const hit = resolveObb2D(v.x, v.z, v.yaw, v.halfWidth + 0.08, v.halfLength + 0.08, o.x, o.z, o.yaw, o.halfWidth + 0.08, o.halfLength + 0.08);
+          if (!hit) continue;
+
+          let shareV = 0.5;
+          let shareO = 0.5;
+          if (v.mode === 'parked') { shareV = 0; shareO = 1; }
+          else if (o.mode === 'parked') { shareV = 1; shareO = 0; }
+          else {
+            const mv = v.mass || 1.5;
+            const mo = o.mass || 1.5;
+            shareV = mo / (mv + mo);
+            shareO = mv / (mv + mo);
           }
-          v.speed *= 0.72;
+          const push = hit.overlap * 1.04;
+          if (shareV > 0) pushAiPersist(v, hit.nx * push * shareV, hit.nz * push * shareV);
+          if (shareO > 0) pushAiPersist(o, -hit.nx * push * shareO, -hit.nz * push * shareO);
+
+          if (iter === 0) {
+            const vInto = ((v.fwdX || 0) * v.speed * -hit.nx) + ((v.fwdZ || 0) * v.speed * -hit.nz);
+            const oInto = ((o.fwdX || 0) * o.speed * hit.nx) + ((o.fwdZ || 0) * o.speed * hit.nz);
+            if (v.mode === 'ai' && vInto > 0) v.speed = Math.max(0, Math.min(v.speed, o.speed * 0.65));
+            if (o.mode === 'ai' && oInto > 0) o.speed = Math.max(0, Math.min(o.speed, v.speed * 0.65));
+          }
+        }
+
+        // Solid AI-vs-CommuterBike separation (moving or parked!)
+        if (v.mode === 'ai' && this.commuterBikes.length > 0 && iter === 0) {
+          for (let bIdx = 0; bIdx < this.commuterBikes.length; bIdx++) {
+            const b = this.commuterBikes[bIdx];
+            if (!b.visible) continue;
+            const bx = b.colX ?? b.x;
+            const bz = b.colZ ?? b.z;
+            if (Math.abs((v.y || 0) - (b.y || 0)) > 2.5) continue;
+            const hit = resolveObb2D(v.x, v.z, v.yaw, v.halfWidth + 0.06, v.halfLength + 0.06, bx, bz, b.yaw || 0, 0.48, 1.08);
+            if (hit) {
+              pushAiPersist(v, hit.nx * hit.overlap * 0.4, hit.nz * hit.overlap * 0.4);
+              v.speed *= 0.45;
+              b.x -= hit.nx * hit.overlap * 0.65;
+              b.z -= hit.nz * hit.overlap * 0.65;
+              b.colX = b.x;
+              b.colZ = b.z;
+              b.wobbleTimer = 1.0;
+            }
+          }
         }
       }
+    }
 
-      // Distance culling keeps mobile APK FPS silky smooth!
-      const distToFocus = focus ? Math.hypot(v.x - focus.x, v.z - focus.z) : 0;
-      const visible = distToFocus < 290;
-      v.mesh.visible = visible;
+    // --- PASS 3: Swept Player-vs-ALL AI & Parked Traffic (prevents high-speed NOS tunneling!) ---
+    if (hasPlayerCar) {
+      const startX = prevCarX !== null ? prevCarX : playerCar.x;
+      const startZ = prevCarZ !== null ? prevCarZ : playerCar.z;
+      const endX = playerCar.x;
+      const endZ = playerCar.z;
+      const travel = Math.hypot(endX - startX, endZ - startZ);
+      const subSteps = Math.max(1, Math.min(4, Math.ceil(travel / 1.15)));
 
-      if (visible) {
-        const closeDetail = distToFocus < 58;
-        if (closeDetail && v.spinWheels) {
-          for (let k = 0; k < v.spinWheels.length; k++) {
-            const sw = v.spinWheels[k];
-            sw.mesh.rotation.x += (v.speed / sw.r) * dt;
-          }
-        }
-        // 2-point pitch grounding for two-wheelers & standard pitch for 4+ wheelers
-        const span = v.isTwoWheeler ? Math.max(0.65, v.halfLength * 0.72) : 1.5;
-        const hC = sampleHeight(v.x, v.z, false);
-        const hF = sampleHeight(v.x + fwdX * span, v.z + fwdZ * span, false);
-        const hB = sampleHeight(v.x - fwdX * span, v.z - fwdZ * span, false);
-        v.y = v.isTwoWheeler ? (hF + hB) * 0.5 : hC;
-        v.pitch = -Math.atan2(hF - hB, span * 2);
+      let curX = startX;
+      let curZ = startZ;
+      for (let st = 1; st <= subSteps; st++) {
+        const f = st / subSteps;
+        const stepX = startX + (endX - startX) * f - (startX + (endX - startX) * ((st - 1) / subSteps));
+        const stepZ = startZ + (endZ - startZ) * f - (startZ + (endZ - startZ) * ((st - 1) / subSteps));
+        curX += stepX;
+        curZ += stepZ;
 
-        // Two-wheeler leaning on curves + bump wobble!
-        let roll = 0;
-        if (v.isTwoWheeler && closeDetail) {
-          let dyaw = v.yaw - v.prevYaw;
-          if (dyaw > Math.PI) dyaw -= Math.PI * 2;
-          if (dyaw < -Math.PI) dyaw += Math.PI * 2;
-          const targetLean = Math.max(-0.34, Math.min(0.34, -(dyaw / Math.max(0.016, dt)) * 0.22));
-          v.leanAngle = (v.leanAngle || 0) + (targetLean - (v.leanAngle || 0)) * Math.min(1, dt * 6);
-          const wob = v.wobbleTimer > 0 ? Math.sin(v.wobbleTimer * 28) * 0.24 * Math.min(1, v.wobbleTimer) : 0;
-          roll = v.leanAngle + wob;
-        }
+        for (let i = 0; i < this.vehicles.length; i++) {
+          const v = this.vehicles[i];
+          if (v.mode === 'player' || (v.activeByDensity === false && v.mode === 'ai')) continue;
+          if (Math.abs((playerCar.y || 0) - (v.y || 0)) > 3.0) continue;
 
-        v.mesh.position.set(v.x, v.y, v.z);
-        v.mesh.rotation.order = 'YXZ';
-        v.mesh.rotation.set(v.pitch, v.yaw, 0);
-        if (v.leanGroup) v.leanGroup.rotation.z = roll;
-      }
+          const hit = resolveObb2D(curX, curZ, playerCar.yaw, pHW, pHL, v.x, v.z, v.yaw, v.halfWidth + 0.05, v.halfLength + 0.05);
+          if (!hit) continue;
 
-      // PLAYER vs. ALL AI TRAFFIC (solid rotated 2D OBB push-out + slide/deflect + bike wobble!)
-      if (hasPlayerCar) {
-        const hit = resolveObb2D(playerCar.x, playerCar.z, playerCar.yaw, pHW, pHL, v.x, v.z, v.yaw, v.halfWidth, v.halfLength);
-        if (hit) {
-          playerCar.x += hit.nx * hit.overlap * 0.85;
-          playerCar.z += hit.nz * hit.overlap * 0.85;
-          v.x -= hit.nx * hit.overlap * 0.15;
-          v.z -= hit.nz * hit.overlap * 0.15;
+          const mv = v.mode === 'parked' ? 999 : (v.mass || 1.5);
+          const pShare = v.mode === 'parked' ? 1.0 : Math.max(0.28, Math.min(0.92, mv / (pMass + mv)));
+          const vShare = 1.0 - pShare;
+          const push = hit.overlap * 1.05;
 
-          const relVx = playerCar.vx - fwdX * v.speed;
-          const relVz = playerCar.vz - fwdZ * v.speed;
+          curX += hit.nx * push * pShare;
+          curZ += hit.nz * push * pShare;
+          if (vShare > 0) pushAiPersist(v, -hit.nx * push * vShare, -hit.nz * push * vShare);
+
+          const vFwdX = v.fwdX ?? Math.sin(v.yaw);
+          const vFwdZ = v.fwdZ ?? Math.cos(v.yaw);
+          const relVx = playerCar.vx - (v.mode === 'parked' ? 0 : vFwdX * v.speed);
+          const relVz = playerCar.vz - (v.mode === 'parked' ? 0 : vFwdZ * v.speed);
           const impact = relVx * hit.nx + relVz * hit.nz;
           if (impact < 0) {
-            const heavyBounce = v.isTwoWheeler ? 0.65 : 1.24;
-            playerCar.vx += hit.nx * (-impact * heavyBounce);
-            playerCar.vz += hit.nz * (-impact * heavyBounce);
-            if (v.isTwoWheeler) {
-              v.wobbleTimer = 1.4;
-              v.speed *= 0.28;
-            } else {
-              v.speed *= 0.35;
+            const bounce = v.isTwoWheeler ? 0.65 : (v.mode === 'parked' ? 1.15 : 1.18 + pShare * 0.14);
+            playerCar.vx += hit.nx * (-impact * bounce);
+            playerCar.vz += hit.nz * (-impact * bounce);
+            if (v.mode === 'ai') {
+              if (v.isTwoWheeler) {
+                v.wobbleTimer = 1.4;
+                v.speed *= 0.25;
+              } else {
+                v.speed *= Math.max(0.2, 0.72 - vShare * 0.65);
+              }
             }
             if (v.bumpCooldown <= 0 && onCollision) {
               v.bumpCooldown = 0.28;
@@ -1514,8 +1634,8 @@ export class TrafficManager {
               const pFwdZ = Math.cos(playerCar.yaw);
               const pRightX = -pFwdZ;
               const pRightZ = pFwdX;
-              const hx = v.x - playerCar.x;
-              const hz = v.z - playerCar.z;
+              const hx = v.x - curX;
+              const hz = v.z - curZ;
               const fDot = hx * pFwdX + hz * pFwdZ;
               const rDot = hx * pRightX + hz * pRightZ;
               let side = 'front';
@@ -1525,48 +1645,100 @@ export class TrafficManager {
                 strength: Math.min(1, Math.abs(impact) / (v.isTwoWheeler ? 22 : 16)),
                 impactSpeed: Math.abs(impact),
                 side,
-                hitX: (playerCar.x + v.x) * 0.5,
+                hitX: (curX + v.x) * 0.5,
                 hitY: playerCar.y + 0.55,
-                hitZ: (playerCar.z + v.z) * 0.5,
+                hitZ: (curZ + v.z) * 0.5,
               });
             }
           }
+        }
+      }
+      playerCar.x = curX;
+      playerCar.z = curZ;
+
+      // Solid Player vs. Parked/Moving Commuter Bikes (from livingHumans.js!)
+      if (this.commuterBikes.length > 0) {
+        for (let i = 0; i < this.commuterBikes.length; i++) {
+          const b = this.commuterBikes[i];
+          if (!b.visible) continue;
+          const bx = b.colX ?? b.x;
+          const bz = b.colZ ?? b.z;
+          const hit = resolveObb2D(playerCar.x, playerCar.z, playerCar.yaw, pHW, pHL, bx, bz, b.yaw || 0, 0.45, 1.05);
+          if (hit) {
+            playerCar.x += hit.nx * hit.overlap * 0.88;
+            playerCar.z += hit.nz * hit.overlap * 0.88;
+            b.x -= hit.nx * hit.overlap * 0.25;
+            b.z -= hit.nz * hit.overlap * 0.25;
+            b.colX = b.x;
+            b.colZ = b.z;
+            const impact = playerCar.vx * hit.nx + playerCar.vz * hit.nz;
+            if (impact < 0) {
+              playerCar.vx += hit.nx * (-impact * 0.85);
+              playerCar.vz += hit.nz * (-impact * 0.85);
+              b.wobbleTimer = 1.1;
+              if (b.bumpCooldown <= 0 && onCollision) {
+                b.bumpCooldown = 0.35;
+                onCollision({
+                  strength: Math.min(0.6, Math.abs(impact) / 24),
+                  impactSpeed: Math.abs(impact),
+                  side: 'front',
+                  hitX: bx,
+                  hitY: (b.y || 0) + 0.5,
+                  hitZ: bz,
+                });
+              }
+            }
+          }
+          if ((b.bumpCooldown || 0) > 0) b.bumpCooldown -= dt;
+          if ((b.wobbleTimer || 0) > 0) b.wobbleTimer -= dt;
         }
       }
     }
 
-    // Solid Player vs. Parked/Moving Commuter Bikes (from livingHumans.js!)
-    if (hasPlayerCar && this.commuterBikes.length > 0) {
-      for (let i = 0; i < this.commuterBikes.length; i++) {
-        const b = this.commuterBikes[i];
-        if (!b.visible) continue;
-        const bx = b.colX ?? b.x;
-        const bz = b.colZ ?? b.z;
-        const hit = resolveObb2D(playerCar.x, playerCar.z, playerCar.yaw, pHW, pHL, bx, bz, b.yaw || 0, 0.45, 1.05);
-        if (hit) {
-          playerCar.x += hit.nx * hit.overlap * 0.96;
-          playerCar.z += hit.nz * hit.overlap * 0.96;
-          const impact = playerCar.vx * hit.nx + playerCar.vz * hit.nz;
-          if (impact < 0) {
-            playerCar.vx += hit.nx * (-impact * 0.85);
-            playerCar.vz += hit.nz * (-impact * 0.85);
-            b.wobbleTimer = 1.1;
-            if (b.bumpCooldown <= 0 && onCollision) {
-              b.bumpCooldown = 0.35;
-              onCollision({
-                strength: Math.min(0.6, Math.abs(impact) / 24),
-                impactSpeed: Math.abs(impact),
-                side: 'front',
-                hitX: bx,
-                hitY: (b.y || 0) + 0.5,
-                hitZ: bz,
-              });
-            }
-          }
-        }
-        if ((b.bumpCooldown || 0) > 0) b.bumpCooldown -= dt;
-        if ((b.wobbleTimer || 0) > 0) b.wobbleTimer -= dt;
+    // --- PASS 4: Sync ALL visible vehicle meshes strictly AFTER separation so zero overlap ever renders! ---
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      if (v.mode === 'player') continue;
+      if (v.activeByDensity === false && v.mode === 'ai') {
+        v.mesh.visible = false;
+        continue;
       }
+      const distToFocus = focus ? Math.hypot(v.x - focus.x, v.z - focus.z) : 0;
+      const visible = distToFocus < (v.mode === 'parked' ? 320 : 290);
+      v.mesh.visible = visible;
+      if (!visible || v.mode === 'parked') continue;
+
+      const fwdX = v.fwdX ?? Math.sin(v.yaw);
+      const fwdZ = v.fwdZ ?? Math.cos(v.yaw);
+      const closeDetail = distToFocus < 58;
+      if (closeDetail && v.spinWheels) {
+        for (let k = 0; k < v.spinWheels.length; k++) {
+          const sw = v.spinWheels[k];
+          sw.mesh.rotation.x += (v.speed / sw.r) * dt;
+        }
+      }
+      const span = v.isTwoWheeler ? Math.max(0.65, v.halfLength * 0.72) : 1.5;
+      const hC = sampleHeight(v.x, v.z, false);
+      const hF = sampleHeight(v.x + fwdX * span, v.z + fwdZ * span, false);
+      const hB = sampleHeight(v.x - fwdX * span, v.z - fwdZ * span, false);
+      v.y = v.isTwoWheeler ? (hF + hB) * 0.5 : hC;
+      v.pitch = -Math.atan2(hF - hB, span * 2);
+
+      let roll = 0;
+      if (v.isTwoWheeler && closeDetail) {
+        let dyaw = v.yaw - (v.prevYaw || v.yaw);
+        if (dyaw > Math.PI) dyaw -= Math.PI * 2;
+        if (dyaw < -Math.PI) dyaw += Math.PI * 2;
+        const targetLean = Math.max(-0.34, Math.min(0.34, -(dyaw / Math.max(0.016, dt)) * 0.22));
+        v.leanAngle = (v.leanAngle || 0) + (targetLean - (v.leanAngle || 0)) * Math.min(1, dt * 6);
+        const wob = v.wobbleTimer > 0 ? Math.sin(v.wobbleTimer * 28) * 0.24 * Math.min(1, v.wobbleTimer) : 0;
+        roll = v.leanAngle + wob;
+      }
+
+      v.mesh.position.set(v.x, v.y, v.z);
+      v.mesh.rotation.order = 'YXZ';
+      v.mesh.rotation.set(v.pitch, v.yaw, 0);
+      if (v.leanGroup) v.leanGroup.rotation.z = roll;
     }
 
     // Refresh aqua wireframe debug boxes if toggled ON

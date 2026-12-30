@@ -139,6 +139,11 @@ export class JungleHumanManager {
         x: k.x + k.rx * 1.1, z: k.z + k.rz * 1.1, rotY: k.yaw - Math.PI * 0.5, priority: 1,
       });
       this._addNpc(template, {
+        name: 'Kalu Helper', place: 'Forest Chai Kiosk', activityLabel: 'Carrying Supplies',
+        behavior: 'work', workMode: 'carry', tint: 0x0f766e, prop: 'carry',
+        x: k.x - k.rx * 2.0 + Math.sin(k.yaw) * 1.9, y: k.y, z: k.z - k.rz * 2.0 + Math.cos(k.yaw) * 1.9, rotY: k.yaw - Math.PI * 0.4, priority: 2,
+      });
+      this._addNpc(template, {
         name: 'Amit', place: 'Forest Chai Kiosk', activityLabel: 'Chatting',
         behavior: 'chatting', bubble: true,
         x: k.x - k.rx * 1.4, z: k.z - k.rz * 1.4 - 0.7, rotY: k.yaw + 0.3, priority: 1,
@@ -173,9 +178,15 @@ export class JungleHumanManager {
         behavior: 'chatting',
         x: wf.x + wf.rx * (pOff + 0.6) - wf.tx * 1.1, z: wf.z + wf.rz * (pOff + 0.6) - wf.tz * 1.1, rotY: Math.atan2(-wf.tx, -wf.tz), priority: 2,
       });
+      this._addNpc(template, {
+        name: 'Ranger Gamit', place: 'Zarnu Pul', activityLabel: 'Bridge Safety Check',
+        behavior: 'work', workMode: 'inspect', tint: RANGER_TINT, hat: 'ranger_hat',
+        x: wf.x - wf.rx * (pOff + 0.5), z: wf.z - wf.rz * (pOff + 0.5), rotY: Math.atan2(wf.rx, wf.rz), priority: 2,
+      });
     }
     const p1 = this.map.roadSamples[95];
     const p2 = this.map.roadSamples[275];
+    const p3 = this.map.roadSamples[180];
     if (p1) {
       this._addNpc(template, {
         name: 'Patrol Ajay', place: 'Lower Ghat Trail', activityLabel: 'Checking Signs',
@@ -190,8 +201,15 @@ export class JungleHumanManager {
         x: p2.x - p2.rx * (p2.halfWidth + 2.6), z: p2.z - p2.rz * (p2.halfWidth + 2.6), rotY: Math.atan2(p2.rx, p2.rz), priority: 3,
       });
     }
+    if (p3) {
+      this._addNpc(template, {
+        name: 'Worker Vasava', place: 'Mid Ghat Curve', activityLabel: 'Clearing Leaves',
+        behavior: 'work', workMode: 'sweep', tint: 0xf97316, prop: 'sweep',
+        x: p3.x + p3.rx * (p3.halfWidth + 2.4), z: p3.z + p3.rz * (p3.halfWidth + 2.4), rotY: Math.atan2(-p3.rx, -p3.rz), priority: 2,
+      });
+    }
 
-    // 3. Mid-Hill Wildlife Watchtower (2 elevated spotters w/ binoculars + 2 visitors at base pullout!)
+    // 3. Mid-Hill Wildlife Watchtower (2 elevated spotters w/ binoculars + 3 visitors/staff at base pullout!)
     if (wt) {
       const gx = wt.x + 14;
       const gz = wt.z - 10;
@@ -217,6 +235,11 @@ export class JungleHumanManager {
         behavior: 'chatting',
         x: gx - 3.9, z: gz + 4.2, rotY: -Math.PI * 0.5, priority: 2,
       });
+      this._addNpc(template, {
+        name: 'Nikhil', place: 'Watchtower Pullout', activityLabel: 'Wildlife Photography',
+        behavior: 'work', workMode: 'photo', prop: 'photo',
+        x: gx - 2.4, z: gz + 6.0, rotY: 0.25, priority: 2,
+      });
     }
 
     // 4. Hilltop Summit 920m Viewpoint Plateau (near stone parapet rim, clear of vehicle turning pad!)
@@ -226,10 +249,12 @@ export class JungleHumanManager {
       { x: 17.6, z: -150.8, rotY: Math.PI - 0.8, name: 'Vijay', act: 'Chatting', beh: 'chatting', p: 1 },
       { x: 12.2, z: -164.2, rotY: 0.2, name: 'Rekha', act: 'Taking Summit Photo', beh: 'work', workMode: 'photo', prop: 'photo', p: 2 },
       { x: -11.8, z: -164.5, rotY: -0.25, name: 'Harish', act: 'Waving', beh: 'work', workMode: 'guard_wave', p: 3 },
+      { x: -15.4, z: -153.2, rotY: 0.8, name: 'Dinesh Cleaner', act: 'Sweeping Viewpoint', beh: 'work', workMode: 'sweep', prop: 'sweep', tint: 0xf8d7a8, p: 2 },
+      { x: 4.2, z: -165.4, rotY: 0.0, name: 'Guide Mahesh', act: 'Welcoming Tourists', beh: 'work', workMode: 'guard_wave', hat: 'ranger_hat', tint: RANGER_TINT, p: 1 },
     ].forEach((sm) => {
       this._addNpc(template, {
         name: sm.name, place: 'Summit 920m', activityLabel: sm.act,
-        behavior: sm.beh, workMode: sm.workMode, prop: sm.prop, bubble: sm.bubble,
+        behavior: sm.beh, workMode: sm.workMode, prop: sm.prop, bubble: sm.bubble, hat: sm.hat, tint: sm.tint,
         x: sm.x, y: sy, z: sm.z, rotY: sm.rotY, priority: sm.p,
       });
     });

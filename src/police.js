@@ -331,7 +331,7 @@ export class PoliceSystem {
     }
   }
 
-  update(dt, target, nightFactor = 0, onRamPlayer = null, onBusted = null, onEscaped = null) {
+  update(dt, target, nightFactor = 0, onRamPlayer = null, onBusted = null, onEscaped = null, traffic = null, collisionWorld = null) {
     if (!target) return;
     this.lastPx = target.x;
     this.lastPz = target.z;
@@ -449,9 +449,44 @@ export class PoliceSystem {
       const desiredSpeed = (u.maxSpeed * (0.78 + this.stars * 0.1) * catchup) * turnSlow;
       u.speed += (desiredSpeed - u.speed) * Math.min(1, dt * 3.8);
 
+      const prevUx = u.x;
+      const prevUz = u.z;
       const maxB = WORLD_CONFIG.halfSize - 70;
       u.x = clamp(u.x + (Math.sin(u.yaw) * u.speed + sepX) * dt, -maxB, maxB);
       u.z = clamp(u.z + (Math.cos(u.yaw) * u.speed + sepZ) * dt, -maxB, maxB);
+
+      // Keep police jeeps out of solid buildings, guardrails & walls!
+      if (collisionWorld?.resolveVehicleEntity) {
+        const wRes = collisionWorld.resolveVehicleEntity(
+          prevUx, prevUz, u.x, u.z, u.yaw, 1.94, 4.38, u.y, 2.0,
+          Math.sin(u.yaw) * u.speed, Math.cos(u.yaw) * u.speed
+        );
+        u.x = wRes.x;
+        u.z = wRes.z;
+        if (wRes.hit) {
+          u.speed = Math.max(0, wRes.vx * Math.sin(u.yaw) + wRes.vz * Math.cos(u.yaw)) * 0.8;
+        }
+      }
+
+      // Keep police jeeps from passing straight through AI traffic vehicles!
+      if (traffic?.vehicles) {
+        for (let k = 0; k < traffic.vehicles.length; k++) {
+          const tv = traffic.vehicles[k];
+          if (tv.mode === 'player' || (tv.activeByDensity === false && tv.mode === 'ai')) continue;
+          if (Math.abs(u.y - (tv.y || 0)) > 3.0) continue;
+          const dxT = u.x - tv.x;
+          const dzT = u.z - tv.z;
+          const minR = 2.05 + Math.max(tv.halfWidth || 1.0, (tv.halfLength || 2.0) * 0.65);
+          const dSq = dxT * dxT + dzT * dzT;
+          if (dSq < minR * minR && dSq > 0.0001) {
+            const dT = Math.sqrt(dSq);
+            const push = minR - dT;
+            u.x += (dxT / dT) * push;
+            u.z += (dzT / dT) * push;
+            u.speed *= 0.72;
+          }
+        }
+      }
 
       // Keep police calmly outside the peaceful inner Gam village courtyard
       const gam = WORLD_CONFIG.landmarks.gam;

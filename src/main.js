@@ -1829,7 +1829,7 @@ class BharatDriveGame {
         this._logNpcRoster('jungle');
       }
     } else {
-      // Authentic NH-53 Indian Traffic AI (smart overtaking, honking, phatak stopping & pedestrian yielding!)
+      // Authentic NH-53 Indian Traffic AI (smart overtaking, honking, phatak stopping, pedestrian yielding & solid swept OBB!)
       this.traffic.update(
         dt,
         this.world.nightFactor,
@@ -1840,7 +1840,9 @@ class BharatDriveGame {
         this.personalCarPos,
         (type, dist) => this.sound.playTrafficHorn(type, dist),
         this.world.railwaySystem,
-        this.npcPhysics
+        this.npcPhysics,
+        prevCarX,
+        prevCarZ
       );
 
       // Unified dynamic human NPC collisions, horn/approach dodge, knock-back/recover, on-foot spacing & magenta debug outlines!
@@ -1867,7 +1869,7 @@ class BharatDriveGame {
         });
       }
 
-      // GTA 5-Style Indian Police Jeep Pursuit AI (1–3 Stars, 15s Escape, 4s Pinned Busted!)
+      // GTA 5-Style Indian Police Jeep Pursuit AI (1–3 Stars, 15s Escape, 4s Pinned Busted, solid traffic/world collisions!)
       const policeTarget = this.player.active ? this.player : this.physics;
       this.police.update(
         dt,
@@ -1878,7 +1880,9 @@ class BharatDriveGame {
         () => {
           this.sound.playEscapeChime();
           this.hud.showBanner('ESCAPED!', 'Lost Gujarat Police pursuit', 'is-escaped', 2500);
-        }
+        },
+        this.traffic,
+        this.world.collisionWorld
       );
 
       // Check if player is inside either Auto Repair Shop drive-in bay or at Village Safe House door!

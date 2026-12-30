@@ -84,11 +84,11 @@ export function applySeatedBonePose(npc) {
     if (b.leftKnee) { _qA.setFromAxisAngle(_axX, -1.48); setQ('leftKnee', _qA); }
     if (b.rightKnee) { _qA.setFromAxisAngle(_axX, -1.48); setQ('rightKnee', _qA); }
     if (b.leftShoulder) {
-      _qA.setFromAxisAngle(_axX, 1.32); _qB.setFromAxisAngle(_axZ, -0.18); _qA.multiply(_qB);
+      _qA.setFromAxisAngle(_axX, 1.32); _qB.setFromAxisAngle(_axZ, 0.32); _qA.multiply(_qB);
       setQ('leftShoulder', _qA);
     }
     if (b.rightShoulder) {
-      _qA.setFromAxisAngle(_axX, 1.32); _qB.setFromAxisAngle(_axZ, 0.18); _qA.multiply(_qB);
+      _qA.setFromAxisAngle(_axX, 1.32); _qB.setFromAxisAngle(_axZ, -0.32); _qA.multiply(_qB);
       setQ('rightShoulder', _qA);
     }
     if (b.leftElbow) { _qA.setFromAxisAngle(_axZ, 0.65); setQ('leftElbow', _qA); }
@@ -119,14 +119,17 @@ function applySimpleWalkPose(npc, dt, speed = 1.2) {
     if (b.rightHip) { _qA.setFromAxisAngle(_axX, -swing); setQ('rightHip', _qA); }
     if (b.leftKnee) { _qA.setFromAxisAngle(_axX, -lKnee); setQ('leftKnee', _qA); }
     if (b.rightKnee) { _qA.setFromAxisAngle(_axX, -rKnee); setQ('rightKnee', _qA); }
+    // Contralateral natural arm swing (+Rz forward left, -Rz forward right)
     if (b.leftShoulder) {
-      _qA.setFromAxisAngle(_axX, 1.38); _qB.setFromAxisAngle(_axZ, -swing * 0.72); _qA.multiply(_qB);
+      _qA.setFromAxisAngle(_axX, 1.36); _qB.setFromAxisAngle(_axZ, -swing * 0.65); _qA.multiply(_qB);
       setQ('leftShoulder', _qA);
     }
     if (b.rightShoulder) {
-      _qA.setFromAxisAngle(_axX, 1.38); _qB.setFromAxisAngle(_axZ, swing * 0.72); _qA.multiply(_qB);
+      _qA.setFromAxisAngle(_axX, 1.36); _qB.setFromAxisAngle(_axZ, -swing * 0.65); _qA.multiply(_qB);
       setQ('rightShoulder', _qA);
     }
+    if (b.leftElbow) { _qA.setFromAxisAngle(_axZ, 0.28 + Math.max(0, -swing * 0.35)); setQ('leftElbow', _qA); }
+    if (b.rightElbow) { _qA.setFromAxisAngle(_axZ, -(0.28 + Math.max(0, swing * 0.35))); setQ('rightElbow', _qA); }
     if (b.hips && r.hips?.pos && npc.hipMode !== 'mixamo-cm') {
       b.hips.position.y = r.hips.pos.y + Math.abs(Math.cos(npc.phase)) * 0.02;
     }
@@ -147,20 +150,24 @@ function applyWorkingArmPose(npc, t, mode = 'counter') {
     const fast = mode === 'weld' || mode === 'mechanic';
     const carry = mode === 'carry';
     const sway = Math.sin(t * (fast ? 5.2 : mode === 'farm' ? 2.4 : 1.7) + npc.phase);
+    if (mode === 'farm' && b.spine) {
+      _qA.setFromAxisAngle(_axX, 0.22 + sway * 0.08);
+      setQ('spine', _qA);
+    }
     if (b.leftShoulder) {
-      _qA.setFromAxisAngle(_axX, 1.32);
-      _qB.setFromAxisAngle(_axZ, carry ? -0.95 : fast ? -0.62 - sway * 0.14 : -0.34 + sway * 0.14);
+      _qA.setFromAxisAngle(_axX, carry ? 1.28 : 1.32);
+      _qB.setFromAxisAngle(_axZ, carry ? 0.72 : fast ? 0.56 + sway * 0.14 : 0.42 + sway * 0.12);
       _qA.multiply(_qB);
       setQ('leftShoulder', _qA);
     }
     if (b.rightShoulder) {
-      _qA.setFromAxisAngle(_axX, 1.32);
-      _qB.setFromAxisAngle(_axZ, carry ? 0.95 : fast ? 0.74 + sway * 0.28 : 0.44 - sway * 0.2);
+      _qA.setFromAxisAngle(_axX, carry ? 1.28 : 1.32);
+      _qB.setFromAxisAngle(_axZ, carry ? -0.72 : fast ? -(0.66 + sway * 0.24) : -(0.52 - sway * 0.18));
       _qA.multiply(_qB);
       setQ('rightShoulder', _qA);
     }
-    if (b.leftElbow) { _qA.setFromAxisAngle(_axZ, carry ? 0.9 : 0.55); setQ('leftElbow', _qA); }
-    if (b.rightElbow) { _qA.setFromAxisAngle(_axZ, carry ? -0.9 : -0.78); setQ('rightElbow', _qA); }
+    if (b.leftElbow) { _qA.setFromAxisAngle(_axZ, carry ? 0.90 : 0.62); setQ('leftElbow', _qA); }
+    if (b.rightElbow) { _qA.setFromAxisAngle(_axZ, carry ? -0.90 : -0.78); setQ('rightElbow', _qA); }
     if (npc.idleAction) npc.idleAction.enabled = false;
   } catch { /* Safe fallback */ }
 }
@@ -375,7 +382,7 @@ export class LivingHumansManager {
       homeId: 'H-101', doorPos: { x: 74, y: 0.45, z: 54 }, stopId: 'bs_city', metroId: 'plaza_metro',
     }];
 
-    const totalWorkers = 34;
+    const totalWorkers = 44;
     const headMatShared = this.traffic?.headMat || new THREE.MeshStandardMaterial({ color: 0xfefce8, emissive: 0xfff3c4, emissiveIntensity: 0.6 });
     const tailMatShared = this.traffic?.tailMat || new THREE.MeshStandardMaterial({ color: 0x991b1b, emissive: 0xef4444, emissiveIntensity: 0.5 });
 
@@ -824,11 +831,32 @@ export class LivingHumansManager {
             c.stateTimer = 9 + (i % 5) * 3;
           }
         } else {
-          const step = Math.min(dist, (c.bikeSpeed || 9.0) * dt);
           const dirX = tx / dist;
           const dirZ = tz / dist;
           // True Indian LEFT-hand lane offset perpendicular to travel vector (+dirZ, -dirX)
           const leftOff = dist > 8 ? 1.8 : 0;
+          const curRx = b.x + dirZ * leftOff;
+          const curRz = b.z - dirX * leftOff;
+          // Yield/stop politely behind cars, autos, trucks, buses or other bikes directly ahead!
+          let blockedAhead = false;
+          if (this.traffic?.vehicles) {
+            for (let tvIdx = 0; tvIdx < this.traffic.vehicles.length; tvIdx++) {
+              const tv = this.traffic.vehicles[tvIdx];
+              if (tv.mode === 'player' || (tv.activeByDensity === false && tv.mode === 'ai')) continue;
+              if (Math.abs((b.y || 0) - (tv.y || 0)) > 2.5) continue;
+              const odx = tv.x - curRx;
+              const odz = tv.z - curRz;
+              const oAhead = odx * dirX + odz * dirZ;
+              if (oAhead > 0 && oAhead < (tv.halfLength || 2.1) + 4.8) {
+                const oSide = Math.abs(odx * (-dirZ) + odz * dirX);
+                if (oSide < (tv.halfWidth || 1.0) + 0.9) {
+                  blockedAhead = true;
+                  break;
+                }
+              }
+            }
+          }
+          const step = blockedAhead ? 0 : Math.min(dist, (c.bikeSpeed || 9.0) * dt);
           const moveX = b.x + dirX * step;
           const moveZ = b.z + dirZ * step;
           b.x = moveX;
@@ -844,7 +872,7 @@ export class LivingHumansManager {
           b.mesh.position.set(rx, b.y, rz);
           b.mesh.rotation.order = 'YXZ';
           b.mesh.rotation.set(-Math.atan2(fY - bY, 1.44), b.yaw, 0);
-          if (b.spinWheels && near) {
+          if (!blockedAhead && b.spinWheels && near) {
             for (let k = 0; k < b.spinWheels.length; k++) {
               b.spinWheels[k].mesh.rotation.x += ((c.bikeSpeed || 9.0) / b.spinWheels[k].r) * dt;
             }

@@ -197,6 +197,20 @@ function setBoneQ(npc, key, qLocal, blend = 1) {
   else b[key].quaternion.slerp(_qT, blend);
 }
 
+// Helper matching verified model.glb local arm axes:
+// Rx(+down) drops T-pose arms down along torso; Rz(+fwd) brings LeftArm forward (+Z); Rz(-fwd) brings RightArm forward (+Z).
+// ForeArm Rz(+bend) bends Left elbow forward (+Z); Rz(-bend) bends Right elbow forward (+Z).
+function setArmPose(npc, side, downRad, fwdRad, elbowRad = 0) {
+  const isLeft = side === 'left';
+  const s = isLeft ? 1 : -1;
+  _qA.setFromAxisAngle(_axX, downRad);
+  _qB.setFromAxisAngle(_axZ, s * fwdRad);
+  _qA.multiply(_qB);
+  setBoneQ(npc, isLeft ? 'leftShoulder' : 'rightShoulder', _qA);
+  _qA.setFromAxisAngle(_axZ, s * elbowRad);
+  setBoneQ(npc, isLeft ? 'leftElbow' : 'rightElbow', _qA);
+}
+
 // Seated posture for dining tables, verandas (otlas), beach chairs, benches
 export function applySeatedDiningPose(npc, t, mode = 'dining') {
   try {
@@ -219,16 +233,12 @@ export function applySeatedDiningPose(npc, t, mode = 'dining') {
     _qA.setFromAxisAngle(_axY, turn); _qB.setFromAxisAngle(_axX, nod); _qA.multiply(_qB);
     setBoneQ(npc, 'head', _qA);
 
-    // Eating / cup-sipping / talking hand gesture
+    // Eating / cup-sipping / talking hand gesture reaching forward toward table/mouth
     const lift = (mode === 'dining' || mode === 'sipping')
       ? Math.max(0, Math.sin(ph * 0.85)) * 0.52
-      : Math.sin(ph * 1.35) * 0.22;
-    _qA.setFromAxisAngle(_axX, 1.32); _qB.setFromAxisAngle(_axZ, -0.25); _qA.multiply(_qB);
-    setBoneQ(npc, 'leftShoulder', _qA);
-    _qA.setFromAxisAngle(_axX, 1.32); _qB.setFromAxisAngle(_axZ, 0.36 + lift * 0.45); _qA.multiply(_qB);
-    setBoneQ(npc, 'rightShoulder', _qA);
-    _qA.setFromAxisAngle(_axZ, 0.72); setBoneQ(npc, 'leftElbow', _qA);
-    _qA.setFromAxisAngle(_axZ, -(0.85 + lift * 0.55)); setBoneQ(npc, 'rightElbow', _qA);
+      : Math.max(0, Math.sin(ph * 1.35)) * 0.22;
+    setArmPose(npc, 'left', 1.34, 0.36, 0.82);
+    setArmPose(npc, 'right', 1.30, 0.44 + lift * 0.46, 0.92 + lift * 0.55);
 
     if (b.hips && r.hips?.pos) {
       if (npc.hipMode === 'mixamo-cm') b.hips.position.z = r.hips.pos.z + 40;
@@ -245,21 +255,17 @@ export function applyChattingPose(npc, t, isTalking = true) {
     const r = npc.boneRest;
     if (!b || !r) return;
     const ph = t * 2.1 + (npc.phase || 0);
-    const sway = Math.sin(ph * 0.55) * 0.05;
+    const sway = Math.sin(ph * 0.55) * 0.04;
     _qA.setFromAxisAngle(_axX, sway); setBoneQ(npc, 'spine', _qA);
-    _qA.setFromAxisAngle(_axX, Math.sin(ph * (isTalking ? 1.4 : 0.7)) * 0.11);
+    _qA.setFromAxisAngle(_axX, Math.sin(ph * (isTalking ? 1.4 : 0.7)) * 0.09);
     _qB.setFromAxisAngle(_axY, Math.sin(ph * 0.45) * 0.16);
     _qA.multiply(_qB);
     setBoneQ(npc, 'head', _qA);
 
-    const gR = isTalking ? Math.max(0, Math.sin(ph * 1.4)) * 0.38 : 0.05;
-    const gL = isTalking ? Math.max(0, Math.cos(ph * 1.15)) * 0.28 : 0.05;
-    _qA.setFromAxisAngle(_axX, 1.34); _qB.setFromAxisAngle(_axZ, -0.22 - gL); _qA.multiply(_qB);
-    setBoneQ(npc, 'leftShoulder', _qA);
-    _qA.setFromAxisAngle(_axX, 1.34); _qB.setFromAxisAngle(_axZ, 0.22 + gR); _qA.multiply(_qB);
-    setBoneQ(npc, 'rightShoulder', _qA);
-    _qA.setFromAxisAngle(_axZ, 0.36 + gL * 1.2); setBoneQ(npc, 'leftElbow', _qA);
-    _qA.setFromAxisAngle(_axZ, -(0.36 + gR * 1.2)); setBoneQ(npc, 'rightElbow', _qA);
+    const gR = isTalking ? Math.max(0, Math.sin(ph * 1.4)) * 0.36 : 0.05;
+    const gL = isTalking ? Math.max(0, Math.cos(ph * 1.15)) * 0.26 : 0.04;
+    setArmPose(npc, 'left', 1.36, 0.18 + gL, 0.34 + gL * 1.1);
+    setArmPose(npc, 'right', 1.36, 0.18 + gR, 0.34 + gR * 1.1);
     if (npc.idleAction) npc.idleAction.enabled = false;
   } catch { /* bone-safe */ }
 }
@@ -278,10 +284,9 @@ export function applyWalkingTalkingPose(npc, dt, speed = 1.15, lookSide = 1) {
     _qA.setFromAxisAngle(_axX, -swing); setBoneQ(npc, 'rightHip', _qA);
     _qA.setFromAxisAngle(_axX, -lKnee); setBoneQ(npc, 'leftKnee', _qA);
     _qA.setFromAxisAngle(_axX, -rKnee); setBoneQ(npc, 'rightKnee', _qA);
-    _qA.setFromAxisAngle(_axX, 1.36); _qB.setFromAxisAngle(_axZ, -swing * 0.65); _qA.multiply(_qB);
-    setBoneQ(npc, 'leftShoulder', _qA);
-    _qA.setFromAxisAngle(_axX, 1.36); _qB.setFromAxisAngle(_axZ, swing * 0.65 + 0.14); _qA.multiply(_qB);
-    setBoneQ(npc, 'rightShoulder', _qA);
+    // Contralateral natural arm swing (when left leg steps forward +swing, left arm swings back -swing*0.62)
+    setArmPose(npc, 'left', 1.36, -swing * 0.62, 0.28 + Math.max(0, -swing * 0.35));
+    setArmPose(npc, 'right', 1.36, swing * 0.62, 0.28 + Math.max(0, swing * 0.35));
     const glance = Math.sin(npc.phase * 0.32) > 0.25 ? lookSide * 0.32 : 0;
     _qA.setFromAxisAngle(_axY, glance); setBoneQ(npc, 'head', _qA, 0.25);
     if (b.hips && r.hips?.pos && npc.hipMode !== 'mixamo-cm') {
@@ -291,7 +296,7 @@ export function applyWalkingTalkingPose(npc, dt, speed = 1.15, lookSide = 1) {
   } catch { /* bone-safe */ }
 }
 
-// Role-based continuous work poses (serving, chai, sweep, water, weld, binoculars, photo, guard wave, lifeguard, farm)
+// Role-based continuous work poses (serving, chai, sweep, water, weld, binoculars, photo, guard wave, lifeguard, farm, carry)
 export function applyWorkActivityPose(npc, t, mode = 'inspect') {
   try {
     const b = npc.bones;
@@ -300,63 +305,46 @@ export function applyWorkActivityPose(npc, t, mode = 'inspect') {
     const ph = t + (npc.phase || 0);
 
     if (mode === 'serve_tray') {
-      _qA.setFromAxisAngle(_axX, 1.25); _qB.setFromAxisAngle(_axZ, -0.58); _qA.multiply(_qB);
-      setBoneQ(npc, 'leftShoulder', _qA);
-      _qA.setFromAxisAngle(_axX, 1.25); _qB.setFromAxisAngle(_axZ, 0.72); _qA.multiply(_qB);
-      setBoneQ(npc, 'rightShoulder', _qA);
-      _qA.setFromAxisAngle(_axZ, 0.92); setBoneQ(npc, 'leftElbow', _qA);
-      _qA.setFromAxisAngle(_axZ, -0.98); setBoneQ(npc, 'rightElbow', _qA);
+      setArmPose(npc, 'left', 1.30, 0.56, 0.92);
+      setArmPose(npc, 'right', 1.30, 0.62, 0.96);
+    } else if (mode === 'carry') {
+      setArmPose(npc, 'left', 1.28, 0.72, 0.90);
+      setArmPose(npc, 'right', 1.28, 0.72, 0.90);
     } else if (mode === 'sweep') {
-      const s = Math.sin(ph * 3.1) * 0.38;
-      _qA.setFromAxisAngle(_axX, 0.16); setBoneQ(npc, 'spine', _qA);
-      _qA.setFromAxisAngle(_axX, 1.22); _qB.setFromAxisAngle(_axZ, -0.4 + s * 0.6); _qA.multiply(_qB);
-      setBoneQ(npc, 'leftShoulder', _qA);
-      _qA.setFromAxisAngle(_axX, 1.22); _qB.setFromAxisAngle(_axZ, 0.55 - s * 0.6); _qA.multiply(_qB);
-      setBoneQ(npc, 'rightShoulder', _qA);
+      const s = Math.sin(ph * 3.1) * 0.28;
+      _qA.setFromAxisAngle(_axX, 0.14); setBoneQ(npc, 'spine', _qA);
+      setArmPose(npc, 'left', 1.28, 0.48 + s * 0.55, 0.52);
+      setArmPose(npc, 'right', 1.28, 0.62 - s * 0.55, 0.58);
     } else if (mode === 'water_plants') {
-      const tilt = 0.22 + Math.sin(ph * 1.4) * 0.18;
-      _qA.setFromAxisAngle(_axX, 0.12); setBoneQ(npc, 'spine', _qA);
-      _qA.setFromAxisAngle(_axX, 1.25); _qB.setFromAxisAngle(_axZ, 0.58 + tilt); _qA.multiply(_qB);
-      setBoneQ(npc, 'rightShoulder', _qA);
-      _qA.setFromAxisAngle(_axX, 1.35); _qB.setFromAxisAngle(_axZ, -0.22); _qA.multiply(_qB);
-      setBoneQ(npc, 'leftShoulder', _qA);
+      const tilt = Math.sin(ph * 1.4) * 0.18;
+      _qA.setFromAxisAngle(_axX, 0.10); setBoneQ(npc, 'spine', _qA);
+      setArmPose(npc, 'left', 1.36, 0.16, 0.28);
+      setArmPose(npc, 'right', 1.26, 0.72 + tilt, 0.46);
     } else if (mode === 'binoculars') {
-      _qA.setFromAxisAngle(_axY, Math.sin(ph * 0.45) * 0.42); setBoneQ(npc, 'head', _qA);
-      _qA.setFromAxisAngle(_axX, 0.95); _qB.setFromAxisAngle(_axZ, -0.82); _qA.multiply(_qB);
-      setBoneQ(npc, 'leftShoulder', _qA);
-      _qA.setFromAxisAngle(_axX, 0.95); _qB.setFromAxisAngle(_axZ, 0.82); _qA.multiply(_qB);
-      setBoneQ(npc, 'rightShoulder', _qA);
-      _qA.setFromAxisAngle(_axZ, 1.35); setBoneQ(npc, 'leftElbow', _qA);
-      _qA.setFromAxisAngle(_axZ, -1.35); setBoneQ(npc, 'rightElbow', _qA);
+      _qA.setFromAxisAngle(_axY, Math.sin(ph * 0.45) * 0.40); setBoneQ(npc, 'head', _qA);
+      setArmPose(npc, 'left', 0.92, 1.05, 1.28);
+      setArmPose(npc, 'right', 0.92, 1.05, 1.28);
     } else if (mode === 'photo') {
-      _qA.setFromAxisAngle(_axX, 0.98); _qB.setFromAxisAngle(_axZ, 0.65); _qA.multiply(_qB);
-      setBoneQ(npc, 'rightShoulder', _qA);
-      _qA.setFromAxisAngle(_axZ, -1.05); setBoneQ(npc, 'rightElbow', _qA);
-      _qA.setFromAxisAngle(_axX, 1.15); _qB.setFromAxisAngle(_axZ, -0.45); _qA.multiply(_qB);
-      setBoneQ(npc, 'leftShoulder', _qA);
+      setArmPose(npc, 'left', 1.18, 0.52, 0.68);
+      setArmPose(npc, 'right', 1.02, 0.92, 1.10);
     } else if (mode === 'guard_wave' || mode === 'lifeguard') {
-      const wave = Math.sin(ph * 3.8) * 0.35;
-      _qA.setFromAxisAngle(_axX, 0.6); _qB.setFromAxisAngle(_axZ, 1.7 + wave); _qA.multiply(_qB);
-      setBoneQ(npc, 'rightShoulder', _qA);
-      _qA.setFromAxisAngle(_axX, 1.38); _qB.setFromAxisAngle(_axZ, -0.18); _qA.multiply(_qB);
-      setBoneQ(npc, 'leftShoulder', _qA);
+      const wave = Math.sin(ph * 3.8) * 0.28;
+      // Raise right arm overhead/sideways to wave clearly
+      setArmPose(npc, 'right', -0.45 + wave * 0.6, 0.42, 0.42 + wave * 0.4);
+      setArmPose(npc, 'left', 1.36, 0.14, 0.24);
       _qA.setFromAxisAngle(_axY, Math.sin(ph * 0.5) * 0.25); setBoneQ(npc, 'head', _qA);
     } else if (mode === 'cook_chai' || mode === 'shop_bargain') {
-      const stir = Math.sin(ph * 3.2) * 0.26;
-      _qA.setFromAxisAngle(_axX, 1.3); _qB.setFromAxisAngle(_axZ, -0.35 - stir * 0.4); _qA.multiply(_qB);
-      setBoneQ(npc, 'leftShoulder', _qA);
-      _qA.setFromAxisAngle(_axX, 1.24); _qB.setFromAxisAngle(_axZ, 0.62 + stir); _qA.multiply(_qB);
-      setBoneQ(npc, 'rightShoulder', _qA);
-      _qA.setFromAxisAngle(_axZ, -0.82); setBoneQ(npc, 'rightElbow', _qA);
+      const stir = Math.sin(ph * 3.2) * 0.24;
+      setArmPose(npc, 'left', 1.32, 0.42 - stir * 0.3, 0.62);
+      setArmPose(npc, 'right', 1.26, 0.64 + stir, 0.86);
     } else {
       const fast = mode === 'weld' || mode === 'mechanic';
       const sw = Math.sin(ph * (fast ? 5.2 : mode === 'farm' ? 2.4 : 1.8));
-      _qA.setFromAxisAngle(_axX, 1.32); _qB.setFromAxisAngle(_axZ, -0.55 - sw * 0.14); _qA.multiply(_qB);
-      setBoneQ(npc, 'leftShoulder', _qA);
-      _qA.setFromAxisAngle(_axX, 1.32); _qB.setFromAxisAngle(_axZ, 0.66 + sw * (fast ? 0.28 : 0.18)); _qA.multiply(_qB);
-      setBoneQ(npc, 'rightShoulder', _qA);
-      _qA.setFromAxisAngle(_axZ, 0.6); setBoneQ(npc, 'leftElbow', _qA);
-      _qA.setFromAxisAngle(_axZ, -0.78); setBoneQ(npc, 'rightElbow', _qA);
+      if (mode === 'farm') {
+        _qA.setFromAxisAngle(_axX, 0.22 + sw * 0.08); setBoneQ(npc, 'spine', _qA);
+      }
+      setArmPose(npc, 'left', 1.32, 0.48 + sw * 0.12, 0.64);
+      setArmPose(npc, 'right', 1.28, 0.66 + sw * (fast ? 0.24 : 0.18), fast ? 0.88 : 0.72);
     }
     if (npc.idleAction) npc.idleAction.enabled = false;
   } catch { /* bone-safe */ }

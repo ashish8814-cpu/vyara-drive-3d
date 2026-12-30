@@ -226,21 +226,23 @@ export function applyBikeRiderBonePose(npc, opts = {}) {
       _qA.setFromAxisAngle(_axX, isPillion ? 0.08 : (isCycle ? 0.32 : isScooty ? 0.10 : 0.24));
       setQ('spine', _qA);
     }
-    const armPitch = isPillion ? 0.85 : (isScooty ? 1.15 : 1.05);
+    const armPitch = isPillion ? 1.24 : (isScooty ? 1.30 : 1.26);
+    const armFwd = isPillion ? 0.36 : (isScooty ? 0.56 : 0.66);
+    const elbowBend = isPillion ? 0.58 : (isScooty ? 0.42 : 0.34);
     if (b.leftShoulder) {
       _qA.setFromAxisAngle(_axX, armPitch);
-      _qB.setFromAxisAngle(_axZ, isScooty ? -0.18 : -0.26);
+      _qB.setFromAxisAngle(_axZ, armFwd);
       _qA.multiply(_qB);
       setQ('leftShoulder', _qA);
     }
     if (b.rightShoulder) {
       _qA.setFromAxisAngle(_axX, armPitch);
-      _qB.setFromAxisAngle(_axZ, isScooty ? 0.18 : 0.26);
+      _qB.setFromAxisAngle(_axZ, -armFwd);
       _qA.multiply(_qB);
       setQ('rightShoulder', _qA);
     }
-    if (b.leftElbow) { _qA.setFromAxisAngle(_axZ, 0.45); setQ('leftElbow', _qA); }
-    if (b.rightElbow) { _qA.setFromAxisAngle(_axZ, -0.45); setQ('rightElbow', _qA); }
+    if (b.leftElbow) { _qA.setFromAxisAngle(_axZ, elbowBend); setQ('leftElbow', _qA); }
+    if (b.rightElbow) { _qA.setFromAxisAngle(_axZ, -elbowBend); setQ('rightElbow', _qA); }
     if (b.hips && r.hips?.pos) {
       if (npc.hipMode === 'mixamo-cm') b.hips.position.z = r.hips.pos.z + 36;
       else b.hips.position.y = r.hips.pos.y - 0.38;
