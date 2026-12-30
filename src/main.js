@@ -1030,7 +1030,7 @@ class BharatDriveGame {
     }
     const soc = this.world?.socialNpcs?.getRosterCounts?.() || { total: 0, restaurant: 0, home: 0, work_gidc_market: 0, beach_sea: 0, walking_chatting: 0 };
     const crowd = this.world?.npcCrowd?.totalCount || 0;
-    const garden = (this.world?.flowerGarden?.getCount?.() || 0) + (this.world?.airport?.npcs?.length || 0) + (this.world?.worldWorkers?.getCount?.() || 0) || 0;
+    const garden = (this.world?.flowerGarden?.getCount?.() || 0) + (this.world?.airport?.npcs?.length || 0) + (this.world?.worldWorkers?.getCount?.() || 0) + (this.world?.sports?.getCount?.() || 0) || 0;
     const transit = this.livingHumans?.getTransitCounts?.() || 0;
     const total = soc.total + crowd + transit + garden;
     if (!total) return false;
@@ -1257,6 +1257,8 @@ class BharatDriveGame {
       ring: { x: 185, z: 342, yaw: Math.PI * 0.5 },       // Grand Outer Ring South Straight facing East!
       airport: { x: -124, z: 434, yaw: 1.08 },            // Scenic Runway 09, Terminal, ATC Tower & Live Takeoff vista!
       ships: { x: 0, z: -308, yaw: Math.PI },             // Sandy Beach shoreline gazing straight North at big live ships!
+      cricket: { x: 248, z: 280, yaw: Math.PI * 0.5 },    // Facing Vyara Grand Cricket Club live match!
+      tennis: { x: 408, z: 74, yaw: Math.PI * 0.5 },      // Facing Garden Annex Tennis Court live rally!
     };
     const spot = safeSpots[dest.id] || { x: dest.x, z: dest.z, yaw: dest.yaw ?? 0 };
     if (this.player.active) {
@@ -1333,6 +1335,8 @@ class BharatDriveGame {
       ring: { x: 185, z: 342, title: 'GRAND OUTER RING', sub: 'Scenic Expanded Valley Highway' },
       airport: { x: -124, z: 434, title: 'VYARA AIRPORT', sub: 'Runway 09/27 • Live Flights Taking Off!' },
       ships: { x: 0, z: -308, title: 'ARABIAN SEA SHIPS', sub: 'Cargo Ship, Cruise Ferry & Trawlers!' },
+      cricket: { x: 248, z: 280, title: 'VYARA CRICKET GROUND', sub: 'Live Match • Batsman, Bowler & Fielders!' },
+      tennis: { x: 408, z: 74, title: 'GARDEN TENNIS COURT', sub: 'Live Rally • Players, Rackets & Ball!' },
     };
     const sp = spots[id];
     if (!sp) return;
@@ -1821,7 +1825,7 @@ class BharatDriveGame {
       if (this.livingHumans?.labelsEnabled && this.jungleMap.humanManager) {
         this.livingHumans.renderExternalLabelsOnly(
           this.camera,
-          this.jungleMap.humanManager.getLabelCandidates(focusPos)
+          this.jungleMap.humanManager.getLabelCandidates(focusPos).concat(this.jungleMap.sports?.getLabelCandidates?.(focusPos) || [])
         );
       }
       if (!this._pendingRosterLogDone && this._pendingRosterLogMap === 'jungle' && this.jungleMap.humanManager?.ready) {
@@ -1907,6 +1911,9 @@ class BharatDriveGame {
       }
       if (socialLabels && this.world?.worldWorkers) {
         socialLabels = socialLabels.concat(this.world.worldWorkers.getLabelCandidates(focusPos));
+      }
+      if (socialLabels && this.world?.sports) {
+        socialLabels = socialLabels.concat(this.world.sports.getLabelCandidates(focusPos));
       }
       this.livingHumans?.update(dt, focusPos, this.physics, this.world.railwaySystem, this.camera, socialLabels);
       if (!this._pendingRosterLogDone && this._pendingRosterLogMap === 'city' && this.world?.socialNpcs?.ready && this.livingHumans?.ready) {

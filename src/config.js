@@ -94,6 +94,8 @@ export const WORLD_CONFIG = {
 export const MAP_DESTINATIONS = [
   { id: 'airport', name: 'Vyara Regional Airport (Live Planes)', tag: 'Airport', x: 12, z: 382, color: '#38bdf8', icon: 'A' },
   { id: 'flowerGarden', name: 'Vyara Flower Garden (Ful Baug)', tag: 'Garden', x: 312, z: 74, color: '#ec4899', icon: 'F' },
+  { id: 'cricket', name: 'Vyara Cricket Ground (Live Match)', tag: 'Cricket', x: 256, z: 280, color: '#22c55e', icon: 'C' },
+  { id: 'tennis', name: 'Garden Tennis Court (Live Rally)', tag: 'Tennis', x: 412, z: 74, color: '#0284c7', icon: 'T' },
   { id: 'gidc', name: 'Vyara GIDC Industrial Area', tag: 'GIDC', x: 238, z: -48, color: '#f59e0b', icon: 'I' },
   { id: 'metroBridge', name: 'River Cable-Stayed Metro Pul', tag: 'Metro Pul', x: 24, z: 176, color: '#06b6d4', icon: 'M' },
   { id: 'customGarage', name: 'Vyara Custom Garage', tag: 'Garage', x: 150, z: -90, color: '#06b6d4', icon: 'G' },

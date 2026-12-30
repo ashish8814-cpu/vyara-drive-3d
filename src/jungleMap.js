@@ -2,6 +2,7 @@
 // Pure Three.js geometry + THREE.InstancedMesh + procedural CanvasTextures + Web Audio hooks
 // ZERO external .glb, image, or .mp3 downloads — full clean dispose() for zero RAM leak on mobile APKs!
 import * as THREE from 'three';
+import { SportsAndFitnessManager } from './sportsAndFitness.js';
 import {
   buildDeerRig,
   buildElephantRig,
@@ -501,6 +502,7 @@ export class JungleHillMap {
     this._buildWildlifeCoins();
     // 9. Isolated Jungle Rangers, Chai Kiosk, Waterfall Tourists, Watchtower Spotters & Summit Visitors!
     this.humanManager = new JungleHumanManager(this, this.quality);
+    this.sports = new SportsAndFitnessManager(this.root, { mode: 'jungle', getHeight: (x, z) => this.sampleBarycentricTerrainY(x, z), summitY: this.summitY });
 
     console.info(
       `[JUNGLE MAP] trees: ${forestStats.trees}, bushes: ${forestStats.bushes}, rocks: ${forestStats.rocks}, animals: ${this.animals.length}, roadLengthM: ${Math.round(this.roadTotalLen)}, summitY: ${Math.round(this.summitY)}, roadCleared: true, separateMap: true`
@@ -1228,6 +1230,8 @@ export class JungleHillMap {
 
     const isClearOfStructures = (x, z, pad = 2.9) => {
       if (Math.hypot(x, z - 232) < 26) return false;
+      if (Math.hypot(x + 22, z - 232) < 20) return false;
+      if (Math.hypot(x - 23, z - 232) < 16) return false;
       if (Math.hypot(x, z + 148) < 29) return false;
       if (this.watchtowerSample && Math.hypot(x - (this.watchtowerSample.x + 14), z - (this.watchtowerSample.z - 10)) < 11) return false;
       const nr = this.nearestRoadSample(x, z);
@@ -1813,6 +1817,7 @@ export class JungleHillMap {
 
     // 9. Update isolated Jungle Rangers, Kiosk, Waterfall Tourists, Watchtower & Summit NPCs
     this.humanManager?.update(dt, focusPos, playerCar, playerOnFoot);
+    this.sports?.update(dt, focusPos);
 
     // 10. Feed distances to Web Audio jungle ambient synth
     const wfDist = this.waterfallSample && focusPos
@@ -1833,7 +1838,7 @@ export class JungleHillMap {
   }
 
   getRosterCounts() {
-    const jCount = this.humanManager?.getRosterCounts?.() || 0;
+    const jCount = (this.humanManager?.getRosterCounts?.() || 0) + (this.sports?.getCount?.() || 0);
     return {
       total: jCount,
       restaurant: 0,
@@ -1889,6 +1894,7 @@ export class JungleHillMap {
     }
     this.disposables = [];
     this.humanManager = null;
+    this.sports = null;
     this.animals = [];
     this.birds = [];
     this.ducks = [];

@@ -45,6 +45,7 @@ import { VyaraFlowerGarden } from './flowerGarden.js';
 import { VyaraAirport } from './airport.js';
 import { buildRoadsideBoundariesAndTrees } from './scenicDetails.js';
 import { WorldWorkersManager } from './worldWorkers.js';
+import { SportsAndFitnessManager } from './sportsAndFitness.js';
 import { loadCachedNpcTemplate, LOCAL_MODEL_URLS } from './modelLoader.js';
 import { upgradeLegacyNpcListWithGLB, applyWorkActivityPose, applyChattingPose, applyWalkingTalkingPose } from './npcActivities.js';
 
@@ -388,6 +389,7 @@ export class MiniIndiaWorld {
     this.airport = new VyaraAirport(this.scene, this.nightMaterials, this.colliders);
     this.roadside = buildRoadsideBoundariesAndTrees(this.scene, this.colliders);
     this.worldWorkers = new WorldWorkersManager(this.scene);
+    this.sports = new SportsAndFitnessManager(this.scene, { mode: 'vyara', getHeight: (x, z) => sampleHeight(x, z, false) });
     this.npcCrowd = new NpcCrowdManager(this.scene);
     // Seamlessly replace all legacy procedural cylinder/box humans in world.npcs with cached Avaturn model.glb clones!
     loadCachedNpcTemplate(LOCAL_MODEL_URLS.player, 1.75).then((tpl) => {
@@ -1179,6 +1181,8 @@ export class MiniIndiaWorld {
       if (info.height < -0.1 || info.height > 28) continue;
       // Keep clear of landmarks
       const { dhabaEast: dE, dhabaWest: dW, petrolPump: pP, village: vl, market: mk, city: ct, banyanPond: bp, station: st, busStand: bs, statueCircle: sc, vyaraFort: vf, ghatViewpoint: gv, customGarage: cg } = WORLD_CONFIG.landmarks;
+      if (Math.hypot(x - 280, z - 280) < 32) continue;
+      if (Math.hypot(x - 424, z - 74) < 18) continue;
       if (cg && Math.hypot(x - (cg.x + 8), z - cg.z) < 24) continue;
       if (Math.hypot(x - dE.x, z - dE.z) < 22) continue;
       if (Math.hypot(x - dW.x, z - dW.z) < 22) continue;
@@ -1315,6 +1319,8 @@ export class MiniIndiaWorld {
       if (info.roadDist < 15.5 || info.roadDist > 75 || info.ghatDist < 12) continue;
       if (info.height < -0.2 || info.height > 12) continue;
       const { village: vl, market: mk, city: ct, banyanPond: bp, ghatViewpoint: gv, customGarage: cg } = WORLD_CONFIG.landmarks;
+      if (Math.hypot(x - 280, z - 280) < 32) continue;
+      if (Math.hypot(x - 424, z - 74) < 18) continue;
       if (cg && Math.hypot(x - (cg.x + 8), z - cg.z) < 22) continue;
       if (Math.hypot(x - vl.x, z - vl.z) < 32) continue;
       if (Math.hypot(x - mk.x, z - mk.z) < 28) continue;
@@ -1959,6 +1965,9 @@ export class MiniIndiaWorld {
     }
     if (this.worldWorkers) {
       this.worldWorkers.update(dt, carPos);
+    }
+    if (this.sports) {
+      this.sports.update(dt, carPos);
     }
 
     // Animate glowing 3D GPS Waypoint Beacon

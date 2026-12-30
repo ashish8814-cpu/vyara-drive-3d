@@ -235,6 +235,8 @@ export class HudManager {
       drawPad(ap.x, ap.z, 108, 9, 'rgba(51, 65, 85, 0.92)');
       drawPad(ap.terminalX, ap.terminalZ, 24, 6, 'rgba(56, 189, 248, 0.72)');
     }
+    drawPad(280, 280, 14, 14, 'rgba(34, 197, 94, 0.75)');
+    drawPad(424, 74, 8, 5, 'rgba(2, 132, 199, 0.85)');
 
     // Peaceful Gam Irrigation Canal (light blue narrow stream!)
     ctx.strokeStyle = 'rgba(56, 189, 248, 0.8)';
@@ -701,7 +703,7 @@ export class HudManager {
     this.weatherBtn?.addEventListener('click', () => this.callbacks.onToggleWeather?.());
     document.getElementById('btn-qual')?.addEventListener('click', () => this.callbacks.onToggleQuality());
     this.soundBtn?.addEventListener('click', () => this.callbacks.onToggleMute());
-    ['garden', 'beach', 'gam', 'market', 'toll', 'ghat', 'river', 'ring', 'airport', 'ships'].forEach((id) => {
+    ['garden', 'beach', 'gam', 'market', 'toll', 'ghat', 'river', 'ring', 'airport', 'ships', 'cricket', 'tennis'].forEach((id) => {
       document.getElementById(`btn-sc-${id}`)?.addEventListener('click', () => {
         this.callbacks.onShortcut?.(id);
         this.closeMenuDrawer?.();
@@ -865,6 +867,8 @@ export class HudManager {
       fort: 'K',
       statue: 'O',
       airport: 'A',
+      cricket: 'C',
+      tennis: 'T',
       flowerGarden: '✿',
       outerRing: 'O',
       ghat: '▲',
@@ -2111,7 +2115,13 @@ export class HudManager {
       const inBeach = activeZ < -262 && Math.abs(activeX) < 310;
       const inGarden = fg && Math.max(Math.abs(activeX - fg.x), Math.abs(activeZ - fg.z)) < 46;
       const inAirport = ap && Math.abs(activeX - ap.x) < 190 && activeZ > 370 && activeZ < 476;
-      if (inAirport) {
+      const inCricket = Math.hypot(activeX - 280, activeZ - 280) < 34;
+      const inTennis = Math.hypot(activeX - 424, activeZ - 74) < 18;
+      if (inCricket) {
+        this.surfaceEl.textContent = 'Vyara Cricket Ground';
+      } else if (inTennis) {
+        this.surfaceEl.textContent = 'Garden Tennis Court';
+      } else if (inAirport) {
         this.surfaceEl.textContent = 'Vyara Regional Airport';
       } else if (inGarden) {
         this.surfaceEl.textContent = 'Vyara Flower Garden (Ful Baug)';
